@@ -6,7 +6,7 @@ import type { ThemeManager } from './themeManager';
 import { parseCssString, IMAGE_CAPTION_STYLE, inlineCSSWithJuice } from './utils/css-props';
 import { processLinksToFootnotes } from './utils/footnotes';
 import { convertCodeBlockLines, type CodeBlockMode } from './utils/code-blocks';
-import { enforceWechatCodeBlockStyles } from './utils/wechat-code-style';
+import { enforceWechatCodeBlockStyles, prepareWechatApiCodeBlocks } from './utils/wechat-code-style';
 import { serializeChildNodes } from './utils/html-serialization';
 
 export class MPConverter {
@@ -516,10 +516,12 @@ export async function markdownToHtml(
             htmlContent = await inlineCSSWithJuice(htmlContent, cleanedCSS);
         }
 
-        // 复制路径：juice 之后再强制补回代码块的滚动/不换行样式。
-        // 发布路径保留旧结构，不做这一步，避免改变草稿 API 的既有表现。
+        // 复制路径：juice 之后强制补回代码块的滚动/不换行样式。
+        // 发布路径：转成微信 API 认可的 section 外层滚动 + section 内层 nowrap 结构。
         if (codeBlockMode === 'inline') {
             htmlContent = enforceWechatCodeBlockStyles(htmlContent);
+        } else if (codeBlockMode === 'api') {
+            htmlContent = prepareWechatApiCodeBlocks(htmlContent);
         }
 
         // juice 的 cheerio 序列化可能丢失已有的 inline style，

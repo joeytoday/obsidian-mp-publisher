@@ -3,10 +3,10 @@ import { collectTextNodes } from './text-nodes';
 
 const NBSP = String.fromCharCode(0x00A0);
 
-export type CodeBlockMode = 'inline' | 'blocks';
+export type CodeBlockMode = 'inline' | 'blocks' | 'api';
 
 /**
- * 代码块转换，按目标路径分两种模式：
+ * 代码块转换，按目标路径分模式：
  *
  * - inline（复制到公众号编辑器）：
  *   保持 <pre><code> 单一行内文本流。tab 和行首缩进 → NBSP，换行 → <br>；
@@ -14,9 +14,13 @@ export type CodeBlockMode = 'inline' | 'blocks';
  *   超长行把 code 撑宽，再由 pre 的 overflow-x 横向滚动。
  *   对齐 WeMD / 微信官方规范 1.8 的 goodcase。
  *
- * - blocks（发布到公众号草稿 API）：
- *   保留旧的逐行 <section> + padding-left 方案。草稿保存会折叠 NBSP，
- *   仅靠空格字符不可靠，必须用 padding-left 作为缩进载体。
+ * - api（发布到公众号草稿 API）：
+ *   所有空格/tab → NBSP，换行 → <br>；这里先保留 pre/code，
+ *   juice 之后再由 prepareWechatApiCodeBlocks 转成
+ *   <section overflow-x:auto> + <section nowrap> 的微信兼容结构。
+ *
+ * - blocks（旧发布路径）：
+ *   保留旧的逐行 <section> + padding-left 方案，作为兜底。
  */
 export function convertCodeBlockLines(
 	container: HTMLElement,
@@ -26,6 +30,8 @@ export function convertCodeBlockLines(
 		convertCodeBlockLinesAsBlocks(container);
 		return;
 	}
+
+	const allSpaces = mode === 'api';
 
 	container.querySelectorAll('pre code').forEach(codeEl => {
 		const doc = codeEl.ownerDocument;
@@ -51,31 +57,41 @@ export function convertCodeBlockLines(
 			textNode.parentNode?.replaceChild(fragment, textNode);
 		}
 
-		// 3) 只把行首缩进换成 NBSP，行内空格保持普通空格。
-		//    white-space: pre 会保留它们；全转 NBSP 会让读者复制代码时拿到一长串 NBSP。
-		const walker = doc.createTreeWalker(
-			codeEl,
-			NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT,
-		);
-		let atLineStart = true;
-		let node: Node | null;
-		while ((node = walker.nextNode())) {
-			if (node.nodeType === Node.ELEMENT_NODE) {
-				if (node.nodeName === 'BR') atLineStart = true;
-				continue;
+		// 3) 空格处理：
+		//    - api：所有空格都转 NBSP，因为微信文章渲染器会折叠普通空格；
+		//    - inline：只转行首缩进，行内空格留给 white-space: pre，避免复制代码时
+		//      拿到一长串 NBSP。
+		if (allSpaces) {
+			for (const textNode of collectTextNodes(codeEl)) {
+				const text = textNode.textContent || '';
+				if (!text.includes(' ')) continue;
+				textNode.textContent = text.replace(/ /g, NBSP);
 			}
-
-			const textNode = node as Text;
-			const text = textNode.textContent || '';
-			if (!text) continue;
-
-			if (atLineStart) {
-				const leading = text.match(/^ +/);
-				if (leading) {
-					textNode.textContent = NBSP.repeat(leading[0].length) + text.slice(leading[0].length);
+		} else {
+			const walker = doc.createTreeWalker(
+				codeEl,
+				NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT,
+			);
+			let atLineStart = true;
+			let node: Node | null;
+			while ((node = walker.nextNode())) {
+				if (node.nodeType === Node.ELEMENT_NODE) {
+					if (node.nodeName === 'BR') atLineStart = true;
+					continue;
 				}
-				// 整段只有缩进（空格/NBSP）时，下一段仍算行首
-				atLineStart = text.replace(/^ +/, '').split(NBSP).join('').length === 0;
+
+				const textNode = node as Text;
+				const text = textNode.textContent || '';
+				if (!text) continue;
+
+				if (atLineStart) {
+					const leading = text.match(/^ +/);
+					if (leading) {
+						textNode.textContent = NBSP.repeat(leading[0].length) + text.slice(leading[0].length);
+					}
+					// 整段只有缩进（空格/NBSP）时，下一段仍算行首
+					atLineStart = text.replace(/^ +/, '').split(NBSP).join('').length === 0;
+				}
 			}
 		}
 

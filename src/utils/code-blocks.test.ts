@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { convertCodeBlockLines } from './code-blocks';
-import { enforceWechatCodeBlockStyles } from './wechat-code-style';
+import { enforceWechatCodeBlockStyles, prepareWechatApiCodeBlocks } from './wechat-code-style';
 
 const N = String.fromCharCode(0x00A0);
 
@@ -101,6 +101,45 @@ describe('convertCodeBlockLines (inline)', () => {
 		expect(html).toContain('white-space: pre');
 		expect(html).toContain('overflow-x: auto');
 		expect(html).toContain('min-width: max-content');
+	});
+});
+
+describe('convertCodeBlockLines (api, publish path)', () => {
+	it('converts all spaces to NBSP and newlines to br', () => {
+		const container = document.createElement('div');
+		container.innerHTML = '<pre><code>a b\n  c d\n</code></pre>';
+
+		convertCodeBlockLines(container, 'api');
+
+		const code = container.querySelector('pre code') as HTMLElement;
+		expect(code.querySelectorAll('br')).toHaveLength(1);
+		expect(code.textContent).toBe(`a${N}b${N}${N}c${N}d`);
+	});
+});
+
+describe('prepareWechatApiCodeBlocks', () => {
+	it('turns pre/code into a scrolling section plus a nowrap inner section', () => {
+		const html =
+			'<pre style="background: rgb(13, 17, 23); border: 1px solid rgb(48, 54, 61); border-radius: 6px; padding: 16px; margin: 1.2em 0; font-family: monospace; font-size: 13px; line-height: 1.5; color: rgb(201, 209, 217);">'
+			+ '<span style="display: inline-block; width: 100%; line-height: 12px;">'
+			+ `<span style="color: rgb(255, 95, 86); font-size: 14px;">${String.fromCharCode(0x2B24)}</span>`
+			+ '</span>'
+			+ '<code style="display: block; color: rgb(201, 209, 217); font-family: inherit; font-size: inherit; line-height: inherit;">'
+			+ `a${N}b<br>c${N}d`
+			+ '</code></pre>';
+
+		const out = prepareWechatApiCodeBlocks(html);
+
+		expect(out).not.toContain('<pre');
+		expect(out).not.toContain('<code');
+		expect(out).toContain('overflow-x: auto');
+		expect(out).toContain('white-space: nowrap');
+		expect(out).toContain('width: max-content');
+		expect(out).toContain('min-width: 100%');
+		expect(out).toContain('&nbsp;');
+		expect(out).toContain('<br>');
+		expect(out).toContain('background: rgb(13, 17, 23)');
+		expect(out).toContain('color: rgb(201, 209, 217)');
 	});
 });
 

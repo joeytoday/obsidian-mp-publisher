@@ -615,7 +615,7 @@ export class PublishModal extends Modal {
 						this.plugin.mpSettings.convertMathToSVG,
 						this.plugin.mpSettings.showImageCaption,
 						this.plugin.mpSettings.convertLinksToFootnotes,
-						'blocks',
+						'api',
 					);
 
 					if (platform === 'wechat') {
