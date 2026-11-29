@@ -61,13 +61,13 @@ export class MPConverter {
                 // 注意：微信会丢掉 <pre> 里空的 inline-block 色块 span，所以圆点改用 ● 文字 + color，
                 // 不依赖 background-color / 空元素，也不依赖图床。
                 const header = activeDocument.createElement('span');
-                header.setCssProps(parseCssString('display: inline-block; width: 100%; margin-bottom: 0.8em; line-height: 1; vertical-align: top;'));
+                header.setCssProps(parseCssString('display: inline-block; width: 100%; margin-bottom: 0.8em; line-height: 12px; vertical-align: top;'));
 
                 const dotColors = ['#ff5f56', '#ffbd2e', '#27c93f'];
                 for (const color of dotColors) {
                     const dot = activeDocument.createElement('span');
-                    dot.setCssProps(parseCssString(`display: inline-block; color: ${color}; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 15px; line-height: 1; margin-right: 6px; vertical-align: top;`));
-                    dot.textContent = String.fromCharCode(0x25CF);
+                    dot.setCssProps(parseCssString(`display: inline-block; color: ${color}; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 14px; line-height: 12px; margin-right: 6px; vertical-align: top;`));
+                    dot.textContent = String.fromCharCode(0x2B24);
                     header.appendChild(dot);
                 }
 
