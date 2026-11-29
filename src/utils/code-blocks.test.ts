@@ -1,5 +1,8 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { convertCodeBlockLines } from './code-blocks';
+import { enforceWechatCodeBlockStyles } from './wechat-code-style';
+
+const N = String.fromCharCode(0x00A0);
 
 beforeAll(() => {
 	HTMLElement.prototype.setCssProps = function (props: Record<string, string>): void {
@@ -12,19 +15,48 @@ beforeAll(() => {
 	};
 });
 
-describe('convertCodeBlockLines', () => {
-	it('preserves interior blank lines with an explicit br placeholder', () => {
+describe('convertCodeBlockLines (inline)', () => {
+	it('keeps one inline text flow instead of splitting lines into block sections', () => {
+		const container = document.createElement('div');
+		container.innerHTML = '<pre><code>first\nsecond\n</code></pre>';
+
+		convertCodeBlockLines(container);
+
+		const code = container.querySelector('pre code') as HTMLElement;
+		expect(code.querySelectorAll('section')).toHaveLength(0);
+		expect(code.innerHTML).toBe('first<br>second');
+	});
+
+	it('converts only leading spaces to NBSP, keeping interior spaces', () => {
+		const container = document.createElement('div');
+		container.innerHTML = '<pre><code>  a = 1\n</code></pre>';
+
+		convertCodeBlockLines(container);
+
+		const code = container.querySelector('pre code') as HTMLElement;
+		expect(code.textContent).toBe(`${N}${N}a = 1`);
+	});
+
+	it('converts tabs to two NBSP', () => {
+		const container = document.createElement('div');
+		container.innerHTML = '<pre><code>\tif (x) {\n\t\treturn x;\n}\n</code></pre>';
+
+		convertCodeBlockLines(container);
+
+		const code = container.querySelector('pre code') as HTMLElement;
+		expect(code.textContent).toBe(`${N}${N}if (x) {${N}${N}${N}${N}return x;}`);
+		expect(code.querySelectorAll('br')).toHaveLength(2);
+	});
+
+	it('preserves interior blank lines as consecutive br', () => {
 		const container = document.createElement('div');
 		container.innerHTML = '<pre><code>first\n\n  third\n</code></pre>';
 
 		convertCodeBlockLines(container);
 
-		const lines = Array.from(container.querySelectorAll('pre code > section'));
-		expect(lines).toHaveLength(3);
-		expect(lines[0].textContent).toBe('first');
-		expect(lines[1].innerHTML).toBe('<br>');
-		expect(lines[2].textContent).toBe('third');
-		expect((lines[2] as HTMLElement).style.paddingLeft).toBe('1em');
+		const code = container.querySelector('pre code') as HTMLElement;
+		expect(code.querySelectorAll('br')).toHaveLength(2);
+		expect(code.textContent).toBe(`first${N}${N}third`);
 	});
 
 	it('does not create an extra line for the renderer trailing newline', () => {
@@ -33,17 +65,78 @@ describe('convertCodeBlockLines', () => {
 
 		convertCodeBlockLines(container);
 
-		expect(container.querySelectorAll('pre code > section')).toHaveLength(2);
+		expect(container.querySelectorAll('pre code br')).toHaveLength(1);
 	});
 
-	it('preserves whitespace-only lines after indentation is converted to padding', () => {
+	it('does not turn interior spaces after a highlight span into NBSP', () => {
 		const container = document.createElement('div');
-		container.innerHTML = '<pre><code>first\n  \nthird\n</code></pre>';
+		container.innerHTML = '<pre><code><span class="hljs-keyword">const</span> a = 1;\n</code></pre>';
 
 		convertCodeBlockLines(container);
 
-		const lines = Array.from(container.querySelectorAll('pre code > section'));
-		expect(lines).toHaveLength(3);
-		expect(lines[1].innerHTML).toBe('<br>');
+		expect(container.querySelector('pre code')?.innerHTML)
+			.toBe('<span class="hljs-keyword">const</span> a = 1;');
+	});
+
+	it('trims a trailing br even inside the last highlight span', () => {
+		const container = document.createElement('div');
+		container.innerHTML = '<pre><code><span class="hljs-comment">last\n</span></code></pre>';
+
+		convertCodeBlockLines(container);
+
+		const code = container.querySelector('pre code') as HTMLElement;
+		expect(code.querySelectorAll('br')).toHaveLength(0);
+		expect(code.querySelector('.hljs-comment')?.textContent).toBe('last');
+	});
+
+	it('produces a single inline flow with forced scroll styles', () => {
+		const container = document.createElement('div');
+		container.innerHTML = '<pre><code>const a = 1;\n  return a;\n</code></pre>';
+
+		convertCodeBlockLines(container);
+		const html = enforceWechatCodeBlockStyles(container.innerHTML);
+
+		expect(html).not.toContain('<section');
+		expect(html).toContain('<br>');
+		expect(html).toContain('white-space: pre');
+		expect(html).toContain('overflow-x: auto');
+		expect(html).toContain('min-width: max-content');
+	});
+});
+
+describe('convertCodeBlockLines (blocks, publish path)', () => {
+	it('keeps the legacy per-line sections with padding-left', () => {
+		const container = document.createElement('div');
+		container.innerHTML = '<pre><code>a\n  b\n</code></pre>';
+
+		convertCodeBlockLines(container, 'blocks');
+
+		const sections = Array.from(container.querySelectorAll('pre code > section'));
+		expect(sections).toHaveLength(2);
+		expect((sections[1] as HTMLElement).style.paddingLeft).toBe('1em');
+		expect(sections[1].textContent).toBe('b');
+	});
+});
+
+describe('enforceWechatCodeBlockStyles', () => {
+	it('forces scroll/no-wrap styles onto pre and its code, and encodes NBSP', () => {
+		const html = `<pre style="white-space: pre-wrap"><code>a${N}b</code></pre>`;
+
+		const out = enforceWechatCodeBlockStyles(html);
+
+		expect(out).toContain('overflow-x: auto');
+		expect(out).toContain('white-space: pre');
+		expect(out).toContain('min-width: max-content');
+		expect(out).toContain('display: block');
+		expect(out).toContain('&nbsp;');
+	});
+
+	it('does not turn inline code in paragraphs into block boxes', () => {
+		const html = '<p><code>inline</code></p>';
+
+		const out = enforceWechatCodeBlockStyles(html);
+
+		expect(out).not.toContain('display: block');
+		expect(out).not.toContain('overflow-x');
 	});
 });

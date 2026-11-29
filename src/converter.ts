@@ -5,7 +5,8 @@ import { prerenderPseudoElements } from './utils/pseudo-element-renderer';
 import type { ThemeManager } from './themeManager';
 import { parseCssString, IMAGE_CAPTION_STYLE, inlineCSSWithJuice } from './utils/css-props';
 import { processLinksToFootnotes } from './utils/footnotes';
-import { convertCodeBlockLines } from './utils/code-blocks';
+import { convertCodeBlockLines, type CodeBlockMode } from './utils/code-blocks';
+import { enforceWechatCodeBlockStyles } from './utils/wechat-code-style';
 import { serializeChildNodes } from './utils/html-serialization';
 
 export class MPConverter {
@@ -56,14 +57,16 @@ export class MPConverter {
 
             const codeEl = pre.querySelector('code');
             if (codeEl) {
-                // 添加 macOS 风格的窗口按钮（使用 section + inline style 确保公众号复制/发布时样式保留）
-                const header = activeDocument.createElement('section');
-                header.setCssProps(parseCssString('margin-bottom: 1em; display: flex; gap: 6px;'));
+                // 添加 macOS 风格的窗口按钮（行内元素 + inline style，保证公众号复制/发布后仍留在 <pre> 里）
+                // 注意：<pre> 里必须保持行内流，块级 section 会被微信编辑器重建掉，
+                // 进而让整个代码块失去横向滚动（见 Issue #82）。
+                const header = activeDocument.createElement('span');
+                header.setCssProps(parseCssString('display: inline-block; width: 100%; margin-bottom: 0.8em; line-height: 0; vertical-align: top;'));
 
                 const dotColors = ['#ff5f56', '#ffbd2e', '#27c93f'];
                 for (const color of dotColors) {
-                    const dot = activeDocument.createElement('section');
-                    dot.setCssProps(parseCssString(`display: inline-block; width: 12px; height: 12px; border-radius: 50%; background-color: ${color};`));
+                    const dot = activeDocument.createElement('span');
+                    dot.setCssProps(parseCssString(`display: inline-block; width: 12px; height: 12px; border-radius: 50%; background-color: ${color}; margin-right: 6px; vertical-align: top;`));
                     header.appendChild(dot);
                 }
 
@@ -424,6 +427,7 @@ export async function markdownToHtml(
     convertMathToSVG: boolean = false,
     showImageCaption: boolean = false,
     convertLinksToFootnotes: boolean = true,
+    codeBlockMode: CodeBlockMode = 'inline',
 ): Promise<string> {
     const tempDiv = activeDocument.createElement('div');
     tempDiv.setCssProps({ position: 'fixed', left: '-9999px', top: '0', width: '1000px' });
@@ -472,10 +476,10 @@ export async function markdownToHtml(
         // juice 无法内联，需要在 DOM 还挂载时读取 computed style 补全
         applyCodeHighlightStyles(tempDiv);
 
-        // 将代码块按行拆分，每行用 section + padding-left 实现缩进
-        // 微信公众号保存后会移除 white-space: pre-wrap 并折叠空格（包括 NBSP）
-        // 仅靠空格字符不可靠，必须用 CSS padding-left 作为缩进载体
-        convertCodeBlockLines(tempDiv);
+        // 复制走 inline 模式：保持 <pre><code> 单一行内流，换行→<br>，长行由 pre 横向滚动。
+        // 发布走 blocks 模式：保留旧的逐行 section + padding-left，避免草稿 API
+        // 折叠 NBSP 后丢失缩进（见 Issue #82）。
+        convertCodeBlockLines(tempDiv, codeBlockMode);
 
         // ★ 获取主题 CSS（用于伪元素渲染和后续 juice 内联）
         const themeCSS = themeManager ? themeManager.getActiveThemeCSS() : '';
@@ -509,6 +513,12 @@ export async function markdownToHtml(
         // 使用 juice 将 CSS 内联到 HTML（使用已清理伪元素规则的 CSS）
         if (cleanedCSS) {
             htmlContent = await inlineCSSWithJuice(htmlContent, cleanedCSS);
+        }
+
+        // 复制路径：juice 之后再强制补回代码块的滚动/不换行样式。
+        // 发布路径保留旧结构，不做这一步，避免改变草稿 API 的既有表现。
+        if (codeBlockMode === 'inline') {
+            htmlContent = enforceWechatCodeBlockStyles(htmlContent);
         }
 
         // juice 的 cheerio 序列化可能丢失已有的 inline style，
