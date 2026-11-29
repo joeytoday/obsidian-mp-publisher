@@ -66,7 +66,7 @@ export class MPConverter {
                 const dotColors = ['#ff5f56', '#ffbd2e', '#27c93f'];
                 for (const color of dotColors) {
                     const dot = activeDocument.createElement('span');
-                    dot.setCssProps(parseCssString(`display: inline-block; color: ${color}; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 14px; line-height: 12px; margin-right: 6px; vertical-align: top;`));
+                    dot.setCssProps(parseCssString(`display: inline-block; color: ${color}; font-family: sans-serif; font-size: 14px; line-height: 12px; margin-right: 6px; vertical-align: top;`));
                     dot.textContent = String.fromCharCode(0x2B24);
                     header.appendChild(dot);
                 }
@@ -368,6 +368,70 @@ function applyCodeHighlightStyles(container: HTMLElement): void {
         });
     });
 }
+
+/**
+ * Obsidian 的 token class → GitHub Dark 配色。
+ * 主题的 .hljs-* 规则匹配不到 Obsidian 的 token class，所以深色代码块上
+ * 直接沿用浅色主题的 token 颜色会对比度很低，看起来像没有高亮。
+ */
+const DARK_SYNTAX_COLORS: Record<string, string> = {
+    keyword: '#ff7b72',
+    'selector-tag': '#ff7b72',
+    subst: '#ff7b72',
+    operator: '#ff7b72',
+    important: '#ff7b72',
+    string: '#a5d6ff',
+    'template-string': '#a5d6ff',
+    'template-punctuation': '#a5d6ff',
+    doctag: '#a5d6ff',
+    comment: '#8b949e',
+    quote: '#8b949e',
+    number: '#79c0ff',
+    boolean: '#79c0ff',
+    literal: '#79c0ff',
+    variable: '#79c0ff',
+    attr: '#79c0ff',
+    property: '#79c0ff',
+    'property-access': '#79c0ff',
+    symbol: '#79c0ff',
+    function: '#d2a8ff',
+    method: '#d2a8ff',
+    builtin: '#ffa657',
+    'class-name': '#ffa657',
+    type: '#ffa657',
+    meta: '#ffa657',
+    interpolation: '#ffa657',
+    tag: '#7ee787',
+    regex: '#7ee787',
+    regexp: '#7ee787',
+    punctuation: '#c9d1d9',
+    'interpolation-punctuation': '#c9d1d9',
+};
+
+function isDarkBackground(color: string): boolean {
+    const parts = color.match(/\d+(?:\.\d+)?/g);
+    if (!parts || parts.length < 3) return false;
+    const [r, g, b] = parts.slice(0, 3).map(Number);
+    const luminance = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+    return luminance < 0.5;
+}
+
+function applyDarkSyntaxPalette(container: HTMLElement): void {
+    container.querySelectorAll('pre code').forEach(codeEl => {
+        const pre = codeEl.closest('pre') as HTMLElement | null;
+        if (!pre) return;
+        if (!isDarkBackground(window.getComputedStyle(pre).backgroundColor)) return;
+
+        codeEl.querySelectorAll('span').forEach(span => {
+            const color = Array.from(span.classList)
+                .map(cls => DARK_SYNTAX_COLORS[cls])
+                .find(Boolean);
+            if (color) {
+                span.setCssProps({ color });
+            }
+        });
+    });
+}
 const VIDEO_EXT_REGEX = /\.(mp4|webm|ogg|ogv|mov|avi|mkv|m4v|flv|wmv)(\?|$)/i;
 
 /**
@@ -479,7 +543,7 @@ export async function markdownToHtml(
         // 主题定义的高亮色。否则读到的是默认色，写成 inline style 后 juice 无法
         // 再用主题规则覆盖，发布后的代码块就会失去语法高亮。
         let themeStyleEl: HTMLStyleElement | null = null;
-        if (codeBlockMode === 'api' && themeCSS) {
+        if (codeBlockMode !== 'blocks' && themeCSS) {
             themeStyleEl = activeDocument.createElement('style');
             themeStyleEl.textContent = themeCSS;
             tempDiv.appendChild(themeStyleEl);
@@ -489,6 +553,9 @@ export async function markdownToHtml(
         // Obsidian 的代码高亮颜色通过 CSS class 产生，不在主题 CSS 中，
         // juice 无法内联，需要在 DOM 还挂载时读取 computed style 补全
         applyCodeHighlightStyles(tempDiv);
+        if (codeBlockMode !== 'blocks') {
+            applyDarkSyntaxPalette(tempDiv);
+        }
         themeStyleEl?.remove();
 
         // 复制走 inline 模式：保持 <pre><code> 单一行内流，换行→<br>，长行由 pre 横向滚动。

@@ -39,12 +39,18 @@ export function enforceWechatCodeBlockStyles(html: string): string {
 	return root.innerHTML.split(NBSP).join('&nbsp;');
 }
 
-function splitPadding(padding: string): { top: string; right: string; bottom: string; left: string } {
-	const parts = (padding || '16px').trim().split(/\s+/);
+function splitPadding(padding: string, fallback = '16px'): { top: string; right: string; bottom: string; left: string } {
+	const parts = (padding || fallback).trim().split(/\s+/);
 	if (parts.length === 1) return { top: parts[0], right: parts[0], bottom: parts[0], left: parts[0] };
 	if (parts.length === 2) return { top: parts[0], right: parts[1], bottom: parts[0], left: parts[1] };
 	if (parts.length === 3) return { top: parts[0], right: parts[1], bottom: parts[2], left: parts[1] };
 	return { top: parts[0], right: parts[1], bottom: parts[2], left: parts[3] };
+}
+
+function halfLength(value: string): string {
+	const match = value.match(/^(-?\d+(?:\.\d+)?)([a-z%]*)$/i);
+	if (!match) return value;
+	return `${parseFloat(match[1]) / 2}${match[2]}`;
 }
 
 /**
@@ -84,8 +90,6 @@ export function prepareWechatApiCodeBlocks(html: string): string {
 		outer.style.setProperty('box-sizing', 'border-box');
 		outer.style.setProperty('font-size', '0');
 		outer.style.setProperty('line-height', '0');
-		const margin = preStyle.getPropertyValue('margin');
-		if (margin) outer.style.setProperty('margin', margin);
 
 		// 内层是真正的代码盒：按最长行撑开，nowrap 防止被文章页改回折行。
 		inner.style.setProperty('display', 'inline-block');
@@ -136,7 +140,22 @@ export function prepareWechatApiCodeBlocks(html: string): string {
 		}
 
 		outer.appendChild(inner);
-		preEl.replaceWith(outer);
+
+		// 微信文章页会丢掉 section 的 margin，导致相邻代码块贴在一起。
+		// 用 wrapper 的 padding 代替 margin：padding 不会折叠，也更不容易被清洗。
+		// 取原 margin 上下值的一半，两个相邻代码块之间正好拼回原来的间距。
+		const wrapper = doc.createElement('section');
+		const marginBox = splitPadding(preStyle.getPropertyValue('margin'), '0');
+		const top = halfLength(marginBox.top);
+		const bottom = halfLength(marginBox.bottom);
+		if (top !== 'auto' && bottom !== 'auto') {
+			wrapper.style.setProperty('padding', `${top} 0 ${bottom}`);
+		}
+		const fontSize = preStyle.getPropertyValue('font-size');
+		if (fontSize) wrapper.style.setProperty('font-size', fontSize);
+		wrapper.style.setProperty('line-height', '0');
+		wrapper.appendChild(outer);
+		preEl.replaceWith(wrapper);
 	});
 
 	return root.innerHTML.split(NBSP).join('&nbsp;');

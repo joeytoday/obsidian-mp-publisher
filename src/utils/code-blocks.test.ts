@@ -140,6 +140,8 @@ describe('prepareWechatApiCodeBlocks', () => {
 		expect(out).toContain('<br>');
 		expect(out).toContain('background: rgb(13, 17, 23)');
 		expect(out).toContain('color: rgb(201, 209, 217)');
+		// margin 换成 wrapper padding：1.2em 的一半 = 0.6em
+		expect(out).toContain('padding: 0.6em 0px');
 	});
 });
 
