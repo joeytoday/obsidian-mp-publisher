@@ -58,15 +58,16 @@ export class MPConverter {
             const codeEl = pre.querySelector('code');
             if (codeEl) {
                 // 添加 macOS 风格的窗口按钮（行内元素 + inline style，保证公众号复制/发布后仍留在 <pre> 里）
-                // 注意：<pre> 里必须保持行内流，块级 section 会被微信编辑器重建掉，
-                // 进而让整个代码块失去横向滚动（见 Issue #82）。
+                // 注意：微信会丢掉 <pre> 里空的 inline-block 色块 span，所以圆点改用 ● 文字 + color，
+                // 不依赖 background-color / 空元素，也不依赖图床。
                 const header = activeDocument.createElement('span');
-                header.setCssProps(parseCssString('display: inline-block; width: 100%; margin-bottom: 0.8em; line-height: 0; vertical-align: top;'));
+                header.setCssProps(parseCssString('display: inline-block; width: 100%; margin-bottom: 0.8em; line-height: 1; vertical-align: top;'));
 
                 const dotColors = ['#ff5f56', '#ffbd2e', '#27c93f'];
                 for (const color of dotColors) {
                     const dot = activeDocument.createElement('span');
-                    dot.setCssProps(parseCssString(`display: inline-block; width: 12px; height: 12px; border-radius: 50%; background-color: ${color}; margin-right: 6px; vertical-align: top;`));
+                    dot.setCssProps(parseCssString(`display: inline-block; color: ${color}; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 15px; line-height: 1; margin-right: 6px; vertical-align: top;`));
+                    dot.textContent = String.fromCharCode(0x25CF);
                     header.appendChild(dot);
                 }
 
