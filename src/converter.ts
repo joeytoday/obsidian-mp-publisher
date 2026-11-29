@@ -472,18 +472,29 @@ export async function markdownToHtml(
             convertLinksToFootnotes,
         });
 
+        // ★ 获取主题 CSS（用于代码高亮 computed style、伪元素渲染和后续 juice 内联）
+        const themeCSS = themeManager ? themeManager.getActiveThemeCSS() : '';
+
+        // API 路径：先把主题 CSS 临时挂到容器上，让 applyCodeHighlightStyles 读到
+        // 主题定义的高亮色。否则读到的是默认色，写成 inline style 后 juice 无法
+        // 再用主题规则覆盖，发布后的代码块就会失去语法高亮。
+        let themeStyleEl: HTMLStyleElement | null = null;
+        if (codeBlockMode === 'api' && themeCSS) {
+            themeStyleEl = activeDocument.createElement('style');
+            themeStyleEl.textContent = themeCSS;
+            tempDiv.appendChild(themeStyleEl);
+        }
+
         // 将代码高亮的 computed style 写入 inline style
         // Obsidian 的代码高亮颜色通过 CSS class 产生，不在主题 CSS 中，
         // juice 无法内联，需要在 DOM 还挂载时读取 computed style 补全
         applyCodeHighlightStyles(tempDiv);
+        themeStyleEl?.remove();
 
         // 复制走 inline 模式：保持 <pre><code> 单一行内流，换行→<br>，长行由 pre 横向滚动。
-        // 发布走 blocks 模式：保留旧的逐行 section + padding-left，避免草稿 API
-        // 折叠 NBSP 后丢失缩进（见 Issue #82）。
+        // 发布走 api 模式：后续转成 section 外层滚动 + section 内层 nowrap 的结构。
+        // blocks 是旧的逐行 section + padding-left，保留作兜底。
         convertCodeBlockLines(tempDiv, codeBlockMode);
-
-        // ★ 获取主题 CSS（用于伪元素渲染和后续 juice 内联）
-        const themeCSS = themeManager ? themeManager.getActiveThemeCSS() : '';
 
         // ★ 将 CSS ::before / ::after 伪元素转为真实 <span> DOM 元素
         //   计数器由 computeCounters 手动追踪，不依赖浏览器 CSS 引擎
