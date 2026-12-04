@@ -298,4 +298,21 @@ describe('enforceWechatCodeBlockStyles', () => {
 
 		expect(out).toContain('Courier New');
 	});
+
+	it('adds a monospace font to inline code', () => {
+		const html = '<p><code style="color: red;">inline</code></p>';
+
+		const out = enforceWechatCodeBlockStyles(html);
+
+		expect(out).toMatch(/font-family:\s*(ui-monospace|monospace)/);
+		expect(out).toContain('color: red');
+	});
+
+	it('keeps an explicit inline code font', () => {
+		const html = '<p><code style="font-family: &quot;Courier New&quot;, monospace;">inline</code></p>';
+
+		const out = enforceWechatCodeBlockStyles(html);
+
+		expect(out).toContain('Courier New');
+	});
 });

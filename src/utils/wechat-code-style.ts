@@ -131,8 +131,8 @@ export function applyWechatDarkSyntaxPalette(html: string): string {
  * 只在复制路径（inline 模式）调用；发布路径（blocks 模式）保留旧结构。
  */
 export function enforceWechatCodeBlockStyles(html: string): string {
-	// 没有代码块就不做 DOM 往返，避免影响纯图文文章
-	if (!html.includes('<pre')) return html;
+	// 没有代码块/行内代码就不做 DOM 往返，避免影响纯图文文章
+	if (!html.includes('<pre') && !html.includes('<code')) return html;
 
 	const parser = new DOMParser();
 	const doc = parser.parseFromString(`<div>${html}</div>`, 'text/html');
@@ -159,6 +159,17 @@ export function enforceWechatCodeBlockStyles(html: string): string {
 				),
 				'font-family': fontFamily,
 			});
+		}
+	});
+
+	// 行内 <code> 也显式写等宽字体，和 API 路径转成的 <span> 保持一致。
+	// 主题显式设置的 font-family 优先。
+	root.querySelectorAll('code').forEach(code => {
+		const codeEl = code as HTMLElement;
+		if (codeEl.closest('pre')) return;
+		const font = codeEl.style.getPropertyValue('font-family');
+		if (!font || font === 'inherit') {
+			codeEl.setCssProps({ 'font-family': DEFAULT_CODE_FONT_FAMILY });
 		}
 	});
 
