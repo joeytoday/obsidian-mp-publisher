@@ -196,6 +196,14 @@ describe('prepareWechatApiCodeBlocks', () => {
 		expect(out).toMatch(/font-family:\s*(ui-monospace|"SF Mono"|monospace)/);
 	});
 
+	it('preserves an explicit theme code font', () => {
+		const html = '<pre style="background: #0d1117; padding: 16px; font-family: &quot;Courier New&quot;, monospace;"><code>const a = 1;</code></pre>';
+
+		const out = prepareWechatApiCodeBlocks(html);
+
+		expect(out).toContain('Courier New');
+	});
+
 	it('preserves a trailing blank line as br + nbsp', () => {
 		const html = `<pre style="background: #0d1117; padding: 16px;"><code>line1<br>${N}</code></pre>`;
 
