@@ -72,6 +72,9 @@ export class MPConverter {
                 }
 
                 pre.insertBefore(header, pre.firstChild);
+                // 有些主题不会在 inline-block 圆点行后强制换行，代码第一个字符
+                // 会被吸到圆点这一行；显式补一个 <br>。
+                header.after(activeDocument.createElement('br'));
 
                 // 移除原有的复制按钮
                 const copyButton = pre.querySelector('.copy-code-button');

@@ -285,7 +285,9 @@ export function prepareWechatApiCodeBlocks(html: string): string {
 		const first = inner.firstElementChild as HTMLElement | null;
 		if (first && first.tagName === 'SPAN' && first.style.display === 'inline-block') {
 			first.setCssProps({ width: 'auto' });
-			first.after(doc.createElement('br'));
+			if (first.nextSibling?.nodeName !== 'BR') {
+				first.after(doc.createElement('br'));
+			}
 		}
 
 		outer.appendChild(inner);

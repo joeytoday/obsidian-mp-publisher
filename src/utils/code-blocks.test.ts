@@ -212,6 +212,15 @@ describe('prepareWechatApiCodeBlocks', () => {
 
 		expect(out).toContain('line1<br>&nbsp;');
 	});
+
+	it('does not add a second br when the mac header already has one', () => {
+		const html = '<pre style="background: #0d1117; padding: 16px;"><span style="display: inline-block; width: 100%; line-height: 12px;">dots</span><br><code>line1</code></pre>';
+
+		const out = prepareWechatApiCodeBlocks(html);
+		const beforeCode = out.slice(0, out.indexOf('line1'));
+
+		expect((beforeCode.match(/<br>/g) || []).length).toBe(1);
+	});
 });
 
 describe('inlineCodeSpanStyle', () => {
