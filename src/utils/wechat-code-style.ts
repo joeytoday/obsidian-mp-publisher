@@ -2,7 +2,7 @@ import { parseCssString } from './css-props';
 
 const NBSP = String.fromCharCode(0x00A0);
 
-const DEFAULT_CODE_FONT_FAMILY =
+export const DEFAULT_CODE_FONT_FAMILY =
 	'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace';
 
 /**

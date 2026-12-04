@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { convertCodeBlockLines } from './code-blocks';
+import { inlineCodeSpanStyle } from './inline-code';
 import { applyWechatDarkSyntaxPalette, enforceWechatCodeBlockStyles, prepareWechatApiCodeBlocks } from './wechat-code-style';
 
 const N = String.fromCharCode(0x00A0);
@@ -210,6 +211,21 @@ describe('prepareWechatApiCodeBlocks', () => {
 		const out = prepareWechatApiCodeBlocks(html);
 
 		expect(out).toContain('line1<br>&nbsp;');
+	});
+});
+
+describe('inlineCodeSpanStyle', () => {
+	it('adds a monospace font when the inline code style has none', () => {
+		const style = inlineCodeSpanStyle('color: red; padding: 2px 4px;');
+
+		expect(style.color).toBe('red');
+		expect(style['font-family']).toContain('ui-monospace');
+	});
+
+	it('keeps an explicit inline code font', () => {
+		const style = inlineCodeSpanStyle('font-family: "Courier New", monospace;');
+
+		expect(style['font-family']).toBe('"Courier New", monospace');
 	});
 });
 
