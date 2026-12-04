@@ -2,6 +2,110 @@ import { parseCssString } from './css-props';
 
 const NBSP = String.fromCharCode(0x00A0);
 
+const DEFAULT_CODE_FONT_FAMILY =
+	'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace';
+
+/**
+ * Obsidian 的 token class → GitHub Dark 配色。
+ * 主题的 .hljs-* 规则匹配不到 Obsidian 的 token class，所以深色代码块上
+ * 直接沿用浅色主题的 token 颜色会对比度很低，看起来像没有高亮。
+ */
+const DARK_SYNTAX_COLORS: Record<string, string> = {
+	keyword: '#ff7b72',
+	'selector-tag': '#ff7b72',
+	subst: '#ff7b72',
+	operator: '#ff7b72',
+	important: '#ff7b72',
+	string: '#a5d6ff',
+	'template-string': '#a5d6ff',
+	'template-punctuation': '#a5d6ff',
+	doctag: '#a5d6ff',
+	comment: '#8b949e',
+	quote: '#8b949e',
+	number: '#79c0ff',
+	boolean: '#79c0ff',
+	literal: '#79c0ff',
+	variable: '#79c0ff',
+	attr: '#79c0ff',
+	property: '#79c0ff',
+	'property-access': '#79c0ff',
+	symbol: '#79c0ff',
+	function: '#d2a8ff',
+	method: '#d2a8ff',
+	builtin: '#ffa657',
+	'class-name': '#ffa657',
+	type: '#ffa657',
+	meta: '#ffa657',
+	interpolation: '#ffa657',
+	tag: '#7ee787',
+	regex: '#7ee787',
+	regexp: '#7ee787',
+	punctuation: '#c9d1d9',
+	'interpolation-punctuation': '#c9d1d9',
+};
+
+function parseColorLuminance(color: string): number | null {
+	const hex = color.match(/#([0-9a-f]{3}|[0-9a-f]{6})\b/i);
+	if (hex) {
+		let value = hex[1];
+		if (value.length === 3) {
+			value = value.split('').map(char => char + char).join('');
+		}
+		const r = parseInt(value.slice(0, 2), 16);
+		const g = parseInt(value.slice(2, 4), 16);
+		const b = parseInt(value.slice(4, 6), 16);
+		return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+	}
+
+	const rgb = color.match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/i);
+	if (rgb) {
+		const [r, g, b] = [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])];
+		return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+	}
+
+	return null;
+}
+
+function isDarkBackground(color: string): boolean {
+	const luminance = parseColorLuminance(color);
+	return luminance !== null && luminance < 0.5;
+}
+
+function getBackgroundColor(element: HTMLElement): string {
+	return element.style.getPropertyValue('background-color')
+		|| element.style.getPropertyValue('background')
+		|| '';
+}
+
+/**
+ * juice 内联之后，把深色代码块上的 Obsidian token 颜色映射到 GitHub Dark 配色。
+ * 用 HTML 字符串处理，避免为了读 computed style 临时创建 <style> 元素。
+ */
+export function applyWechatDarkSyntaxPalette(html: string): string {
+	if (!html.includes('token')) return html;
+
+	const parser = new DOMParser();
+	const doc = parser.parseFromString(`<div>${html}</div>`, 'text/html');
+	const root = doc.body.firstElementChild as HTMLElement | null;
+	if (!root) return html;
+
+	root.querySelectorAll('pre').forEach(pre => {
+		const preEl = pre as HTMLElement;
+		if (!isDarkBackground(getBackgroundColor(preEl))) return;
+
+		preEl.querySelectorAll<HTMLElement>('code span').forEach(span => {
+			const color = Array.from(span.classList)
+				.map(cls => DARK_SYNTAX_COLORS[cls])
+				.find(Boolean);
+			if (color) {
+				span.setCssProps({ color });
+			}
+		});
+	});
+
+	return root.innerHTML;
+}
+
 /**
  * juice 内联之后，再强制把微信端最容易丢失/被覆盖的代码块样式写回内联。
  *
@@ -84,43 +188,59 @@ export function prepareWechatApiCodeBlocks(html: string): string {
 		const inner = doc.createElement('section');
 
 		// 外层只负责滚动；背景和横向内边距放到内层，避免滚动区域右侧留白被裁掉。
-		outer.style.setProperty('overflow-x', 'auto');
-		outer.style.setProperty('-webkit-overflow-scrolling', 'touch');
-		outer.style.setProperty('max-width', '100%');
-		outer.style.setProperty('box-sizing', 'border-box');
-		outer.style.setProperty('font-size', '0');
-		outer.style.setProperty('line-height', '0');
+		outer.setCssProps({
+			'overflow-x': 'auto',
+			'-webkit-overflow-scrolling': 'touch',
+			'max-width': '100%',
+			'box-sizing': 'border-box',
+			'font-size': '0',
+			'line-height': '0',
+		});
 
 		// 内层是真正的代码盒：按最长行撑开，nowrap 防止被文章页改回折行。
-		inner.style.setProperty('display', 'inline-block');
-		inner.style.setProperty('width', 'max-content');
-		inner.style.setProperty('min-width', '100%');
-		inner.style.setProperty('max-width', 'none');
-		inner.style.setProperty('box-sizing', 'border-box');
-		inner.style.setProperty('white-space', 'nowrap');
-		inner.style.setProperty('word-break', 'normal');
-		inner.style.setProperty('overflow-wrap', 'normal');
-		inner.style.setProperty('text-align', 'left');
-		inner.style.setProperty('letter-spacing', '0');
-		inner.style.setProperty('word-spacing', '0');
+		inner.setCssProps({
+			display: 'inline-block',
+			width: 'max-content',
+			'min-width': '100%',
+			'max-width': 'none',
+			'box-sizing': 'border-box',
+			'white-space': 'nowrap',
+			'word-break': 'normal',
+			'overflow-wrap': 'normal',
+			'text-align': 'left',
+			'letter-spacing': '0',
+			'word-spacing': '0',
+		});
 
 		const padding = splitPadding(preStyle.getPropertyValue('padding'));
-		inner.style.setProperty('padding', `${padding.top} ${padding.right} ${padding.bottom} ${padding.left}`);
+		inner.setCssProps({
+			padding: `${padding.top} ${padding.right} ${padding.bottom} ${padding.left}`,
+		});
 
 		// 背景/边框/圆角/阴影放在外层滚动容器：背景固定覆盖可视区域，
 		// 内层文字横向滚动时右侧不会出现没有底色的空白。
+		const chromeProps: Record<string, string> = {};
 		['background', 'background-color', 'border', 'border-radius', 'box-shadow'].forEach(prop => {
 			const value = preStyle.getPropertyValue(prop);
-			if (value) outer.style.setProperty(prop, value);
+			if (value) chromeProps[prop] = value;
 		});
+		outer.setCssProps(chromeProps);
 
-		// 字体/颜色：code 优先，inherit 时回退到 pre。
-		['font-family', 'font-size', 'line-height', 'color', 'tab-size'].forEach(prop => {
+		// 字体/颜色：code 优先，inherit 时回退到 pre；都没有时用等宽字体兜底，
+		// 因为移除 <pre> 后浏览器不再自动套 monospace。
+		const typography: Record<string, string> = {};
+		['font-size', 'line-height', 'color', 'tab-size'].forEach(prop => {
 			const fromCode = codeStyle?.getPropertyValue(prop) || '';
 			const fromPre = preStyle.getPropertyValue(prop);
 			const value = fromCode && fromCode !== 'inherit' ? fromCode : fromPre;
-			if (value) inner.style.setProperty(prop, value);
+			if (value) typography[prop] = value;
 		});
+		const codeFont = codeStyle?.getPropertyValue('font-family') || '';
+		const preFont = preStyle.getPropertyValue('font-family') || '';
+		typography['font-family'] = codeFont && codeFont !== 'inherit'
+			? codeFont
+			: (preFont && preFont !== 'inherit' ? preFont : DEFAULT_CODE_FONT_FAMILY);
+		inner.setCssProps(typography);
 
 		// 把 pre 的内容搬进内层，拆掉 code 壳。
 		Array.from(preEl.childNodes).forEach(child => {
@@ -135,7 +255,7 @@ export function prepareWechatApiCodeBlocks(html: string): string {
 		// 一起吞进同一行，所以去掉宽度并强制换行。
 		const first = inner.firstElementChild as HTMLElement | null;
 		if (first && first.tagName === 'SPAN' && first.style.display === 'inline-block') {
-			first.style.setProperty('width', 'auto');
+			first.setCssProps({ width: 'auto' });
 			first.after(doc.createElement('br'));
 		}
 
@@ -148,12 +268,13 @@ export function prepareWechatApiCodeBlocks(html: string): string {
 		const marginBox = splitPadding(preStyle.getPropertyValue('margin'), '0');
 		const top = halfLength(marginBox.top);
 		const bottom = halfLength(marginBox.bottom);
+		const wrapperProps: Record<string, string> = { 'line-height': '0' };
 		if (top !== 'auto' && bottom !== 'auto') {
-			wrapper.style.setProperty('padding', `${top} 0 ${bottom}`);
+			wrapperProps.padding = `${top} 0 ${bottom}`;
 		}
 		const fontSize = preStyle.getPropertyValue('font-size');
-		if (fontSize) wrapper.style.setProperty('font-size', fontSize);
-		wrapper.style.setProperty('line-height', '0');
+		if (fontSize) wrapperProps['font-size'] = fontSize;
+		wrapper.setCssProps(wrapperProps);
 		wrapper.appendChild(outer);
 		preEl.replaceWith(wrapper);
 	});

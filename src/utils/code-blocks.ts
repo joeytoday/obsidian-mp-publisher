@@ -97,7 +97,38 @@ export function convertCodeBlockLines(
 
 		// 4) 去掉 MarkdownRenderer 末尾多出的 <br>（可能落在高亮 span 内）
 		trimTrailingBr(codeEl as HTMLElement);
+
+		// 5) 如果去掉渲染器尾换行后还剩下 <br>，说明用户刻意保留了末尾空行。
+		//    微信会折叠只有 <br> 的空行，补一个 NBSP 让这一行有内容、不被吞掉。
+		preserveTrailingBlankLine(codeEl as HTMLElement);
 	});
+}
+
+function lastMeaningfulNode(node: Node): Node | null {
+	let last: Node | null = node.lastChild;
+	while (last && last.nodeType === Node.TEXT_NODE && !last.textContent) {
+		last = last.previousSibling;
+	}
+	return last;
+}
+
+function preserveTrailingBlankLine(codeEl: HTMLElement): void {
+	const doc = codeEl.ownerDocument;
+	const last = lastMeaningfulNode(codeEl);
+	if (!last) return;
+
+	if (last.nodeName === 'BR') {
+		last.parentNode?.insertBefore(doc.createTextNode(NBSP), last.nextSibling);
+		return;
+	}
+
+	// 尾换行可能落在最后一个高亮 span 里
+	if (last.nodeType === Node.ELEMENT_NODE) {
+		const inner = lastMeaningfulNode(last);
+		if (inner?.nodeName === 'BR') {
+			inner.parentNode?.insertBefore(doc.createTextNode(NBSP), inner.nextSibling);
+		}
+	}
 }
 
 function trimTrailingBr(codeEl: HTMLElement): void {

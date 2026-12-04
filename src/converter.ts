@@ -6,7 +6,7 @@ import type { ThemeManager } from './themeManager';
 import { parseCssString, IMAGE_CAPTION_STYLE, inlineCSSWithJuice } from './utils/css-props';
 import { processLinksToFootnotes } from './utils/footnotes';
 import { convertCodeBlockLines, type CodeBlockMode } from './utils/code-blocks';
-import { enforceWechatCodeBlockStyles, prepareWechatApiCodeBlocks } from './utils/wechat-code-style';
+import { applyWechatDarkSyntaxPalette, enforceWechatCodeBlockStyles, prepareWechatApiCodeBlocks } from './utils/wechat-code-style';
 import { serializeChildNodes } from './utils/html-serialization';
 
 export class MPConverter {
@@ -369,69 +369,6 @@ function applyCodeHighlightStyles(container: HTMLElement): void {
     });
 }
 
-/**
- * Obsidian 的 token class → GitHub Dark 配色。
- * 主题的 .hljs-* 规则匹配不到 Obsidian 的 token class，所以深色代码块上
- * 直接沿用浅色主题的 token 颜色会对比度很低，看起来像没有高亮。
- */
-const DARK_SYNTAX_COLORS: Record<string, string> = {
-    keyword: '#ff7b72',
-    'selector-tag': '#ff7b72',
-    subst: '#ff7b72',
-    operator: '#ff7b72',
-    important: '#ff7b72',
-    string: '#a5d6ff',
-    'template-string': '#a5d6ff',
-    'template-punctuation': '#a5d6ff',
-    doctag: '#a5d6ff',
-    comment: '#8b949e',
-    quote: '#8b949e',
-    number: '#79c0ff',
-    boolean: '#79c0ff',
-    literal: '#79c0ff',
-    variable: '#79c0ff',
-    attr: '#79c0ff',
-    property: '#79c0ff',
-    'property-access': '#79c0ff',
-    symbol: '#79c0ff',
-    function: '#d2a8ff',
-    method: '#d2a8ff',
-    builtin: '#ffa657',
-    'class-name': '#ffa657',
-    type: '#ffa657',
-    meta: '#ffa657',
-    interpolation: '#ffa657',
-    tag: '#7ee787',
-    regex: '#7ee787',
-    regexp: '#7ee787',
-    punctuation: '#c9d1d9',
-    'interpolation-punctuation': '#c9d1d9',
-};
-
-function isDarkBackground(color: string): boolean {
-    const parts = color.match(/\d+(?:\.\d+)?/g);
-    if (!parts || parts.length < 3) return false;
-    const [r, g, b] = parts.slice(0, 3).map(Number);
-    const luminance = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-    return luminance < 0.5;
-}
-
-function applyDarkSyntaxPalette(container: HTMLElement): void {
-    container.querySelectorAll('pre code').forEach(codeEl => {
-        const pre = codeEl.closest('pre') as HTMLElement | null;
-        if (!pre) return;
-        if (!isDarkBackground(window.getComputedStyle(pre).backgroundColor)) return;
-
-        codeEl.querySelectorAll('span').forEach(span => {
-            const color = Array.from(span.classList)
-                .map(cls => DARK_SYNTAX_COLORS[cls])
-                .find(Boolean);
-            if (color) {
-                span.setCssProps({ color });
-            }
-        });
-    });
-}
 const VIDEO_EXT_REGEX = /\.(mp4|webm|ogg|ogv|mov|avi|mkv|m4v|flv|wmv)(\?|$)/i;
 
 /**
@@ -536,27 +473,13 @@ export async function markdownToHtml(
             convertLinksToFootnotes,
         });
 
-        // ★ 获取主题 CSS（用于代码高亮 computed style、伪元素渲染和后续 juice 内联）
+        // ★ 获取主题 CSS（用于伪元素渲染和后续 juice 内联）
         const themeCSS = themeManager ? themeManager.getActiveThemeCSS() : '';
-
-        // API 路径：先把主题 CSS 临时挂到容器上，让 applyCodeHighlightStyles 读到
-        // 主题定义的高亮色。否则读到的是默认色，写成 inline style 后 juice 无法
-        // 再用主题规则覆盖，发布后的代码块就会失去语法高亮。
-        let themeStyleEl: HTMLStyleElement | null = null;
-        if (codeBlockMode !== 'blocks' && themeCSS) {
-            themeStyleEl = activeDocument.createElement('style');
-            themeStyleEl.textContent = themeCSS;
-            tempDiv.appendChild(themeStyleEl);
-        }
 
         // 将代码高亮的 computed style 写入 inline style
         // Obsidian 的代码高亮颜色通过 CSS class 产生，不在主题 CSS 中，
         // juice 无法内联，需要在 DOM 还挂载时读取 computed style 补全
         applyCodeHighlightStyles(tempDiv);
-        if (codeBlockMode !== 'blocks') {
-            applyDarkSyntaxPalette(tempDiv);
-        }
-        themeStyleEl?.remove();
 
         // 复制走 inline 模式：保持 <pre><code> 单一行内流，换行→<br>，长行由 pre 横向滚动。
         // 发布走 api 模式：后续转成 section 外层滚动 + section 内层 nowrap 的结构。
@@ -592,6 +515,12 @@ export async function markdownToHtml(
         // 使用 juice 将 CSS 内联到 HTML（使用已清理伪元素规则的 CSS）
         if (cleanedCSS) {
             htmlContent = await inlineCSSWithJuice(htmlContent, cleanedCSS);
+        }
+
+        // 深色代码块：juice 之后把 Obsidian token 颜色映射到 GitHub Dark。
+        // 用 HTML 字符串处理，避免为了读 computed style 临时创建 <style>。
+        if (codeBlockMode !== 'blocks') {
+            htmlContent = applyWechatDarkSyntaxPalette(htmlContent);
         }
 
         // 复制路径：juice 之后强制补回代码块的滚动/不换行样式。

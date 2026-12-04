@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { convertCodeBlockLines } from './code-blocks';
-import { enforceWechatCodeBlockStyles, prepareWechatApiCodeBlocks } from './wechat-code-style';
+import { applyWechatDarkSyntaxPalette, enforceWechatCodeBlockStyles, prepareWechatApiCodeBlocks } from './wechat-code-style';
 
 const N = String.fromCharCode(0x00A0);
 
@@ -68,6 +68,39 @@ describe('convertCodeBlockLines (inline)', () => {
 		expect(container.querySelectorAll('pre code br')).toHaveLength(1);
 	});
 
+	it('preserves an intentional trailing blank line with NBSP', () => {
+		const container = document.createElement('div');
+		container.innerHTML = '<pre><code>line1\n\n</code></pre>';
+
+		convertCodeBlockLines(container);
+
+		const code = container.querySelector('pre code') as HTMLElement;
+		expect(code.querySelectorAll('br')).toHaveLength(1);
+		expect(code.textContent).toBe(`line1${N}`);
+	});
+
+	it('removes only the renderer trailing newline, keeping extra blank lines', () => {
+		const container = document.createElement('div');
+		container.innerHTML = '<pre><code>line1\n\n\n</code></pre>';
+
+		convertCodeBlockLines(container);
+
+		const code = container.querySelector('pre code') as HTMLElement;
+		expect(code.querySelectorAll('br')).toHaveLength(2);
+		expect(code.textContent).toBe(`line1${N}`);
+	});
+
+	it('does not add NBSP when there is no trailing blank line', () => {
+		const container = document.createElement('div');
+		container.innerHTML = '<pre><code>line1\n</code></pre>';
+
+		convertCodeBlockLines(container);
+
+		const code = container.querySelector('pre code') as HTMLElement;
+		expect(code.querySelectorAll('br')).toHaveLength(0);
+		expect(code.textContent).toBe('line1');
+	});
+
 	it('does not turn interior spaces after a highlight span into NBSP', () => {
 		const container = document.createElement('div');
 		container.innerHTML = '<pre><code><span class="hljs-keyword">const</span> a = 1;\n</code></pre>';
@@ -115,6 +148,17 @@ describe('convertCodeBlockLines (api, publish path)', () => {
 		expect(code.querySelectorAll('br')).toHaveLength(1);
 		expect(code.textContent).toBe(`a${N}b${N}${N}c${N}d`);
 	});
+
+	it('preserves trailing blank lines for the API path', () => {
+		const container = document.createElement('div');
+		container.innerHTML = '<pre><code>line1\n\n</code></pre>';
+
+		convertCodeBlockLines(container, 'api');
+
+		const code = container.querySelector('pre code') as HTMLElement;
+		expect(code.querySelectorAll('br')).toHaveLength(1);
+		expect(code.textContent).toBe(`line1${N}`);
+	});
 });
 
 describe('prepareWechatApiCodeBlocks', () => {
@@ -142,6 +186,40 @@ describe('prepareWechatApiCodeBlocks', () => {
 		expect(out).toContain('color: rgb(201, 209, 217)');
 		// margin 换成 wrapper padding：1.2em 的一半 = 0.6em
 		expect(out).toContain('padding: 0.6em 0px');
+	});
+
+	it('falls back to a monospace code font when the theme sets none', () => {
+		const html = '<pre style="background: #0d1117; padding: 16px;"><code>const a = 1;</code></pre>';
+
+		const out = prepareWechatApiCodeBlocks(html);
+
+		expect(out).toMatch(/font-family:\s*(ui-monospace|"SF Mono"|monospace)/);
+	});
+
+	it('preserves a trailing blank line as br + nbsp', () => {
+		const html = `<pre style="background: #0d1117; padding: 16px;"><code>line1<br>${N}</code></pre>`;
+
+		const out = prepareWechatApiCodeBlocks(html);
+
+		expect(out).toContain('line1<br>&nbsp;');
+	});
+});
+
+describe('applyWechatDarkSyntaxPalette', () => {
+	it('maps token classes on a dark code background', () => {
+		const html = '<section class="mp-content-section"><pre style="background: #0d1117"><code><span class="token keyword">const</span></code></pre></section>';
+
+		const out = applyWechatDarkSyntaxPalette(html);
+
+		expect(out).toMatch(/color:\s*(#ff7b72|rgb\(255,\s*123,\s*114\))/);
+	});
+
+	it('leaves a light code background unchanged', () => {
+		const html = '<section class="mp-content-section"><pre style="background: #ffffff"><code><span class="token keyword">const</span></code></pre></section>';
+
+		const out = applyWechatDarkSyntaxPalette(html);
+
+		expect(out).not.toMatch(/#ff7b72|rgb\(255,\s*123,\s*114\)/);
 	});
 });
 
