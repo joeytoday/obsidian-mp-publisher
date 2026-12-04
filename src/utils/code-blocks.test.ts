@@ -1,5 +1,9 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { convertCodeBlockLines } from './code-blocks';
+import { inlineCodeSpanStyle } from './inline-code';
+import { applyWechatDarkSyntaxPalette, enforceWechatCodeBlockStyles, prepareWechatApiCodeBlocks } from './wechat-code-style';
+
+const N = String.fromCharCode(0x00A0);
 
 beforeAll(() => {
 	HTMLElement.prototype.setCssProps = function (props: Record<string, string>): void {
@@ -12,19 +16,48 @@ beforeAll(() => {
 	};
 });
 
-describe('convertCodeBlockLines', () => {
-	it('preserves interior blank lines with an explicit br placeholder', () => {
+describe('convertCodeBlockLines (inline)', () => {
+	it('keeps one inline text flow instead of splitting lines into block sections', () => {
+		const container = document.createElement('div');
+		container.innerHTML = '<pre><code>first\nsecond\n</code></pre>';
+
+		convertCodeBlockLines(container);
+
+		const code = container.querySelector('pre code') as HTMLElement;
+		expect(code.querySelectorAll('section')).toHaveLength(0);
+		expect(code.innerHTML).toBe('first<br>second');
+	});
+
+	it('converts all spaces to NBSP for the copy path', () => {
+		const container = document.createElement('div');
+		container.innerHTML = '<pre><code>  a = 1\n</code></pre>';
+
+		convertCodeBlockLines(container);
+
+		const code = container.querySelector('pre code') as HTMLElement;
+		expect(code.textContent).toBe(`${N}${N}a${N}=${N}1`);
+	});
+
+	it('converts tabs to two NBSP', () => {
+		const container = document.createElement('div');
+		container.innerHTML = '<pre><code>\tif (x) {\n\t\treturn x;\n}\n</code></pre>';
+
+		convertCodeBlockLines(container);
+
+		const code = container.querySelector('pre code') as HTMLElement;
+		expect(code.textContent).toBe(`${N}${N}if${N}(x)${N}{${N}${N}${N}${N}return${N}x;}`);
+		expect(code.querySelectorAll('br')).toHaveLength(2);
+	});
+
+	it('preserves interior blank lines as consecutive br', () => {
 		const container = document.createElement('div');
 		container.innerHTML = '<pre><code>first\n\n  third\n</code></pre>';
 
 		convertCodeBlockLines(container);
 
-		const lines = Array.from(container.querySelectorAll('pre code > section'));
-		expect(lines).toHaveLength(3);
-		expect(lines[0].textContent).toBe('first');
-		expect(lines[1].innerHTML).toBe('<br>');
-		expect(lines[2].textContent).toBe('third');
-		expect((lines[2] as HTMLElement).style.paddingLeft).toBe('1em');
+		const code = container.querySelector('pre code') as HTMLElement;
+		expect(code.querySelectorAll('br')).toHaveLength(2);
+		expect(code.textContent).toBe(`first${N}${N}third`);
 	});
 
 	it('does not create an extra line for the renderer trailing newline', () => {
@@ -33,17 +66,262 @@ describe('convertCodeBlockLines', () => {
 
 		convertCodeBlockLines(container);
 
-		expect(container.querySelectorAll('pre code > section')).toHaveLength(2);
+		expect(container.querySelectorAll('pre code br')).toHaveLength(1);
 	});
 
-	it('preserves whitespace-only lines after indentation is converted to padding', () => {
+	it('preserves an intentional trailing blank line with NBSP', () => {
 		const container = document.createElement('div');
-		container.innerHTML = '<pre><code>first\n  \nthird\n</code></pre>';
+		container.innerHTML = '<pre><code>line1\n\n</code></pre>';
 
 		convertCodeBlockLines(container);
 
-		const lines = Array.from(container.querySelectorAll('pre code > section'));
-		expect(lines).toHaveLength(3);
-		expect(lines[1].innerHTML).toBe('<br>');
+		const code = container.querySelector('pre code') as HTMLElement;
+		expect(code.querySelectorAll('br')).toHaveLength(1);
+		expect(code.textContent).toBe(`line1${N}`);
+	});
+
+	it('removes only the renderer trailing newline, keeping extra blank lines', () => {
+		const container = document.createElement('div');
+		container.innerHTML = '<pre><code>line1\n\n\n</code></pre>';
+
+		convertCodeBlockLines(container);
+
+		const code = container.querySelector('pre code') as HTMLElement;
+		expect(code.querySelectorAll('br')).toHaveLength(2);
+		expect(code.textContent).toBe(`line1${N}`);
+	});
+
+	it('does not add NBSP when there is no trailing blank line', () => {
+		const container = document.createElement('div');
+		container.innerHTML = '<pre><code>line1\n</code></pre>';
+
+		convertCodeBlockLines(container);
+
+		const code = container.querySelector('pre code') as HTMLElement;
+		expect(code.querySelectorAll('br')).toHaveLength(0);
+		expect(code.textContent).toBe('line1');
+	});
+
+	it('converts spaces after a highlight span to NBSP', () => {
+		const container = document.createElement('div');
+		container.innerHTML = '<pre><code><span class="hljs-keyword">const</span> a = 1;\n</code></pre>';
+
+		convertCodeBlockLines(container);
+
+		expect(container.querySelector('pre code')?.textContent)
+			.toBe(`const${N}a${N}=${N}1;`);
+	});
+
+	it('trims a trailing br even inside the last highlight span', () => {
+		const container = document.createElement('div');
+		container.innerHTML = '<pre><code><span class="hljs-comment">last\n</span></code></pre>';
+
+		convertCodeBlockLines(container);
+
+		const code = container.querySelector('pre code') as HTMLElement;
+		expect(code.querySelectorAll('br')).toHaveLength(0);
+		expect(code.querySelector('.hljs-comment')?.textContent).toBe('last');
+	});
+
+	it('produces a single inline flow with forced scroll styles', () => {
+		const container = document.createElement('div');
+		container.innerHTML = '<pre><code>const a = 1;\n  return a;\n</code></pre>';
+
+		convertCodeBlockLines(container);
+		const html = enforceWechatCodeBlockStyles(container.innerHTML);
+
+		expect(html).not.toContain('<section');
+		expect(html).toContain('<br>');
+		expect(html).toContain('white-space: pre');
+		expect(html).toContain('overflow-x: auto');
+		expect(html).toContain('min-width: max-content');
+	});
+});
+
+describe('convertCodeBlockLines (api, publish path)', () => {
+	it('converts all spaces to NBSP and newlines to br', () => {
+		const container = document.createElement('div');
+		container.innerHTML = '<pre><code>a b\n  c d\n</code></pre>';
+
+		convertCodeBlockLines(container, 'api');
+
+		const code = container.querySelector('pre code') as HTMLElement;
+		expect(code.querySelectorAll('br')).toHaveLength(1);
+		expect(code.textContent).toBe(`a${N}b${N}${N}c${N}d`);
+	});
+
+	it('preserves trailing blank lines for the API path', () => {
+		const container = document.createElement('div');
+		container.innerHTML = '<pre><code>line1\n\n</code></pre>';
+
+		convertCodeBlockLines(container, 'api');
+
+		const code = container.querySelector('pre code') as HTMLElement;
+		expect(code.querySelectorAll('br')).toHaveLength(1);
+		expect(code.textContent).toBe(`line1${N}`);
+	});
+});
+
+describe('prepareWechatApiCodeBlocks', () => {
+	it('turns pre/code into a scrolling section plus a nowrap inner section', () => {
+		const html =
+			'<pre style="background: rgb(13, 17, 23); border: 1px solid rgb(48, 54, 61); border-radius: 6px; padding: 16px; margin: 1.2em 0; font-family: monospace; font-size: 13px; line-height: 1.5; color: rgb(201, 209, 217);">'
+			+ '<span style="display: inline-block; width: 100%; line-height: 12px;">'
+			+ `<span style="color: rgb(255, 95, 86); font-size: 14px;">${String.fromCharCode(0x2B24)}</span>`
+			+ '</span>'
+			+ '<code style="display: block; color: rgb(201, 209, 217); font-family: inherit; font-size: inherit; line-height: inherit;">'
+			+ `a${N}b<br>c${N}d`
+			+ '</code></pre>';
+
+		const out = prepareWechatApiCodeBlocks(html);
+
+		expect(out).not.toContain('<pre');
+		expect(out).not.toContain('<code');
+		expect(out).toContain('overflow-x: auto');
+		expect(out).toContain('white-space: nowrap');
+		expect(out).toContain('width: max-content');
+		expect(out).toContain('min-width: 100%');
+		expect(out).toContain('&nbsp;');
+		expect(out).toContain('<br>');
+		expect(out).toContain('background: rgb(13, 17, 23)');
+		expect(out).toContain('color: rgb(201, 209, 217)');
+		// margin 换成 wrapper padding：1.2em 的一半 = 0.6em
+		expect(out).toContain('padding: 0.6em 0px');
+	});
+
+	it('falls back to a monospace code font when the theme sets none', () => {
+		const html = '<pre style="background: #0d1117; padding: 16px;"><code>const a = 1;</code></pre>';
+
+		const out = prepareWechatApiCodeBlocks(html);
+
+		expect(out).toMatch(/font-family:\s*(ui-monospace|"SF Mono"|monospace)/);
+	});
+
+	it('preserves an explicit theme code font', () => {
+		const html = '<pre style="background: #0d1117; padding: 16px; font-family: &quot;Courier New&quot;, monospace;"><code>const a = 1;</code></pre>';
+
+		const out = prepareWechatApiCodeBlocks(html);
+
+		expect(out).toContain('Courier New');
+	});
+
+	it('preserves a trailing blank line as br + nbsp', () => {
+		const html = `<pre style="background: #0d1117; padding: 16px;"><code>line1<br>${N}</code></pre>`;
+
+		const out = prepareWechatApiCodeBlocks(html);
+
+		expect(out).toContain('line1<br>&nbsp;');
+	});
+
+	it('does not add a second br when the mac header already has one', () => {
+		const html = '<pre style="background: #0d1117; padding: 16px;"><span style="display: inline-block; width: 100%; line-height: 12px;">dots</span><br><code>line1</code></pre>';
+
+		const out = prepareWechatApiCodeBlocks(html);
+		const beforeCode = out.slice(0, out.indexOf('line1'));
+
+		expect((beforeCode.match(/<br>/g) || []).length).toBe(1);
+	});
+});
+
+describe('inlineCodeSpanStyle', () => {
+	it('adds a monospace font when the inline code style has none', () => {
+		const style = inlineCodeSpanStyle('color: red; padding: 2px 4px;');
+
+		expect(style.color).toBe('red');
+		expect(style['font-family']).toContain('ui-monospace');
+	});
+
+	it('keeps an explicit inline code font', () => {
+		const style = inlineCodeSpanStyle('font-family: "Courier New", monospace;');
+
+		expect(style['font-family']).toBe('"Courier New", monospace');
+	});
+});
+
+describe('applyWechatDarkSyntaxPalette', () => {
+	it('maps token classes on a dark code background', () => {
+		const html = '<section class="mp-content-section"><pre style="background: #0d1117"><code><span class="token keyword">const</span></code></pre></section>';
+
+		const out = applyWechatDarkSyntaxPalette(html);
+
+		expect(out).toMatch(/color:\s*(#ff7b72|rgb\(255,\s*123,\s*114\))/);
+	});
+
+	it('leaves a light code background unchanged', () => {
+		const html = '<section class="mp-content-section"><pre style="background: #ffffff"><code><span class="token keyword">const</span></code></pre></section>';
+
+		const out = applyWechatDarkSyntaxPalette(html);
+
+		expect(out).not.toMatch(/#ff7b72|rgb\(255,\s*123,\s*114\)/);
+	});
+});
+
+describe('convertCodeBlockLines (blocks, publish path)', () => {
+	it('keeps the legacy per-line sections with padding-left', () => {
+		const container = document.createElement('div');
+		container.innerHTML = '<pre><code>a\n  b\n</code></pre>';
+
+		convertCodeBlockLines(container, 'blocks');
+
+		const sections = Array.from(container.querySelectorAll('pre code > section'));
+		expect(sections).toHaveLength(2);
+		expect((sections[1] as HTMLElement).style.paddingLeft).toBe('1em');
+		expect(sections[1].textContent).toBe('b');
+	});
+});
+
+describe('enforceWechatCodeBlockStyles', () => {
+	it('forces scroll/no-wrap styles onto pre and its code, and encodes NBSP', () => {
+		const html = `<pre style="white-space: pre-wrap"><code>a${N}b</code></pre>`;
+
+		const out = enforceWechatCodeBlockStyles(html);
+
+		expect(out).toContain('overflow-x: auto');
+		expect(out).toContain('white-space: pre');
+		expect(out).toContain('min-width: max-content');
+		expect(out).toContain('display: block');
+		expect(out).toContain('&nbsp;');
+	});
+
+	it('does not turn inline code in paragraphs into block boxes', () => {
+		const html = '<p><code>inline</code></p>';
+
+		const out = enforceWechatCodeBlockStyles(html);
+
+		expect(out).not.toContain('display: block');
+		expect(out).not.toContain('overflow-x');
+	});
+
+	it('writes a monospace font when the theme sets none', () => {
+		const html = '<pre style="white-space: pre-wrap"><code>const a = 1;</code></pre>';
+
+		const out = enforceWechatCodeBlockStyles(html);
+
+		expect(out).toMatch(/font-family:\s*(ui-monospace|monospace)/);
+	});
+
+	it('keeps an explicit theme font', () => {
+		const html = '<pre style="font-family: &quot;Courier New&quot;, monospace;"><code>const a = 1;</code></pre>';
+
+		const out = enforceWechatCodeBlockStyles(html);
+
+		expect(out).toContain('Courier New');
+	});
+
+	it('adds a monospace font to inline code', () => {
+		const html = '<p><code style="color: red;">inline</code></p>';
+
+		const out = enforceWechatCodeBlockStyles(html);
+
+		expect(out).toMatch(/font-family:\s*(ui-monospace|monospace)/);
+		expect(out).toContain('color: red');
+	});
+
+	it('keeps an explicit inline code font', () => {
+		const html = '<p><code style="font-family: &quot;Courier New&quot;, monospace;">inline</code></p>';
+
+		const out = enforceWechatCodeBlockStyles(html);
+
+		expect(out).toContain('Courier New');
 	});
 });

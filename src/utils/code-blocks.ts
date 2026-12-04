@@ -1,152 +1,122 @@
-import { parseCssString } from './css-props';
+import { convertCodeBlockLinesAsBlocks } from './code-blocks-legacy';
 import { collectTextNodes } from './text-nodes';
 
+const NBSP = String.fromCharCode(0x00A0);
+
+export type CodeBlockMode = 'inline' | 'blocks' | 'api';
+
 /**
- * 将代码块每行包裹在 section 中，用 padding-left 保留缩进。
- * 空行使用 br 占位，避免在复制或微信发布时被折叠。
+ * 代码块转换，按目标路径分模式：
+ *
+ * - inline（复制到公众号编辑器）：
+ *   保持 <pre><code> 单一行内文本流。所有空格/tab → NBSP，换行 → <br>；
+ *   微信编辑器会折叠普通空格，NBSP 才能保证单词间距不丢。
+ *   超长行把 code 撑宽，再由 pre 的 overflow-x 横向滚动。
+ *   对齐 WeMD / 微信官方规范 1.8 的 goodcase。
+ *
+ * - api（发布到公众号草稿 API）：
+ *   所有空格/tab → NBSP，换行 → <br>；这里先保留 pre/code，
+ *   juice 之后再由 prepareWechatApiCodeBlocks 转成
+ *   <section overflow-x:auto> + <section nowrap> 的微信兼容结构。
+ *
+ * - blocks（旧发布路径）：
+ *   保留旧的逐行 <section> + padding-left 方案，作为兜底。
  */
-export function convertCodeBlockLines(container: HTMLElement): void {
-	const NBSP = '\u00A0';
-
-	// 先将普通空格替换为 NBSP，保护行内间距。
-	container.querySelectorAll('pre code').forEach(codeEl => {
-		const textNodes = collectTextNodes(codeEl);
-
-		for (const textNode of textNodes) {
-			const text = textNode.textContent || '';
-			if (!text.length) continue;
-			const converted = text.replace(/ /g, NBSP);
-			if (converted !== text) {
-				textNode.textContent = converted;
-			}
-		}
-	});
+export function convertCodeBlockLines(
+	container: HTMLElement,
+	mode: CodeBlockMode = 'inline',
+): void {
+	if (mode === 'blocks') {
+		convertCodeBlockLinesAsBlocks(container);
+		return;
+	}
 
 	container.querySelectorAll('pre code').forEach(codeEl => {
 		const doc = codeEl.ownerDocument;
 
-		// 将含换行符的文本节点拆分，使每个文本节点只属于一行。
-		const textNodes = collectTextNodes(codeEl);
-		for (const textNode of textNodes) {
+		// 1) tab → 两个 NBSP（微信会折叠 tab）
+		for (const textNode of collectTextNodes(codeEl)) {
 			const text = textNode.textContent || '';
-			if (!text.includes('\n')) continue;
+			if (!text.includes('\t')) continue;
+			textNode.textContent = text.replace(/\t/g, NBSP + NBSP);
+		}
 
-			const parts = text.split('\n');
+		// 2) 换行 → <br>，保持 pre/code 的单一行内流
+		for (const textNode of collectTextNodes(codeEl)) {
+			const text = textNode.textContent || '';
+			if (!/[\r\n]/.test(text)) continue;
+
+			const lines = text.split(/\r\n?|\n/);
 			const fragment = doc.createDocumentFragment();
-			parts.forEach((part, index) => {
-				if (index > 0) {
-					fragment.appendChild(doc.createTextNode('\n'));
-				}
-				if (part.length > 0) {
-					fragment.appendChild(doc.createTextNode(part));
-				}
+			lines.forEach((line, index) => {
+				if (index > 0) fragment.appendChild(doc.createElement('br'));
+				if (line) fragment.appendChild(doc.createTextNode(line));
 			});
 			textNode.parentNode?.replaceChild(fragment, textNode);
 		}
 
-		const childNodes = Array.from(codeEl.childNodes);
-		const lineGroups: Node[][] = [[]];
-
-		for (const child of childNodes) {
-			if (child.nodeType === Node.TEXT_NODE && child.textContent === '\n') {
-				lineGroups.push([]);
-			} else {
-				lineGroups[lineGroups.length - 1].push(child);
-			}
+		// 3) 所有普通空格 → NBSP。
+		//    微信编辑器/文章渲染器会折叠普通空格，只有 &nbsp; 能保证单词间距。
+		for (const textNode of collectTextNodes(codeEl)) {
+			const text = textNode.textContent || '';
+			if (!text.includes(' ')) continue;
+			textNode.textContent = text.replace(/ /g, NBSP);
 		}
 
-		// MarkdownRenderer 通常会在代码块末尾保留一个换行符，不应把它转成额外空行。
-		if (lineGroups.length > 1 && lineGroups[lineGroups.length - 1].length === 0) {
-			lineGroups.pop();
-		}
+		// 4) 去掉 MarkdownRenderer 末尾多出的 <br>（可能落在高亮 span 内）
+		trimTrailingBr(codeEl as HTMLElement);
 
-		if (lineGroups.length <= 1) return;
-
-		const lineSections: HTMLElement[] = [];
-		for (const group of lineGroups) {
-			let leadingNbspCount = 0;
-
-			for (const child of group) {
-				if (child.nodeType === Node.TEXT_NODE) {
-					const text = child.textContent || '';
-					for (const char of text) {
-						if (char === NBSP) {
-							leadingNbspCount++;
-						} else {
-							break;
-						}
-					}
-					if (leadingNbspCount > 0 && text.length === leadingNbspCount) {
-						continue;
-					}
-					break;
-				}
-
-				if (child.nodeType === Node.ELEMENT_NODE) {
-					const firstText = (child as HTMLElement).textContent || '';
-					for (const char of firstText) {
-						if (char === NBSP) {
-							leadingNbspCount++;
-						} else {
-							break;
-						}
-					}
-				}
-				break;
-			}
-
-			let removedCount = 0;
-			for (const child of group) {
-				if (removedCount >= leadingNbspCount) break;
-
-				if (child.nodeType === Node.TEXT_NODE) {
-					const text = child.textContent || '';
-					const remaining = leadingNbspCount - removedCount;
-					const nbspInNode = text.length <= remaining ? text.length : remaining;
-
-					if (nbspInNode === text.length) {
-						child.textContent = '';
-						removedCount += text.length;
-					} else {
-						child.textContent = text.slice(nbspInNode);
-						removedCount += nbspInNode;
-					}
-				} else if (child.nodeType === Node.ELEMENT_NODE) {
-					const firstTextChild = child.childNodes[0];
-					if (firstTextChild?.nodeType === Node.TEXT_NODE) {
-						const text = firstTextChild.textContent || '';
-						const remaining = leadingNbspCount - removedCount;
-						const nbspInNode = text.length <= remaining ? text.length : remaining;
-						firstTextChild.textContent = nbspInNode === text.length
-							? ''
-							: text.slice(nbspInNode);
-						removedCount += nbspInNode;
-					}
-					break;
-				} else {
-					break;
-				}
-			}
-
-			const section = doc.createElement('section');
-			section.setCssProps(parseCssString(
-				`display: block; margin: 0; padding: 0; padding-left: ${leadingNbspCount * 0.5}em; line-height: 1.6;`,
-			));
-
-			for (const child of group) {
-				if (child.nodeType === Node.TEXT_NODE && !child.textContent?.length) continue;
-				section.appendChild(child);
-			}
-
-			if (!section.textContent?.length) {
-				section.empty();
-				section.appendChild(doc.createElement('br'));
-			}
-
-			lineSections.push(section);
-		}
-
-		codeEl.empty();
-		lineSections.forEach(section => codeEl.appendChild(section));
+		// 5) 如果去掉渲染器尾换行后还剩下 <br>，说明用户刻意保留了末尾空行。
+		//    微信会折叠只有 <br> 的空行，补一个 NBSP 让这一行有内容、不被吞掉。
+		preserveTrailingBlankLine(codeEl as HTMLElement);
 	});
+}
+
+function lastMeaningfulNode(node: Node): Node | null {
+	let last: Node | null = node.lastChild;
+	while (last && last.nodeType === Node.TEXT_NODE && !last.textContent) {
+		last = last.previousSibling;
+	}
+	return last;
+}
+
+function preserveTrailingBlankLine(codeEl: HTMLElement): void {
+	const doc = codeEl.ownerDocument;
+	const last = lastMeaningfulNode(codeEl);
+	if (!last) return;
+
+	if (last.nodeName === 'BR') {
+		last.parentNode?.insertBefore(doc.createTextNode(NBSP), last.nextSibling);
+		return;
+	}
+
+	// 尾换行可能落在最后一个高亮 span 里
+	if (last.nodeType === Node.ELEMENT_NODE) {
+		const inner = lastMeaningfulNode(last);
+		if (inner?.nodeName === 'BR') {
+			inner.parentNode?.insertBefore(doc.createTextNode(NBSP), inner.nextSibling);
+		}
+	}
+}
+
+function trimTrailingBr(codeEl: HTMLElement): void {
+	let last: Node | null = codeEl.lastChild;
+	while (last && last.nodeType === Node.TEXT_NODE && !last.textContent) {
+		last = last.previousSibling;
+	}
+	if (!last) return;
+
+	if (last.nodeName === 'BR') {
+		last.parentNode?.removeChild(last);
+		return;
+	}
+
+	if (last.nodeType === Node.ELEMENT_NODE) {
+		const el = last as HTMLElement;
+		let inner: Node | null = el.lastChild;
+		while (inner && inner.nodeType === Node.TEXT_NODE && !inner.textContent) {
+			inner = inner.previousSibling;
+		}
+		if (inner?.nodeName === 'BR') inner.parentNode?.removeChild(inner);
+	}
 }
