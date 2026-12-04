@@ -6,6 +6,19 @@ const DEFAULT_CODE_FONT_FAMILY =
 	'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace';
 
 /**
+ * 解析代码块字体：code 优先，其次 pre，都没有时回退等宽字体。
+ * 复制路径依赖 <pre> 的浏览器默认等宽字体，粘到微信后可能被覆盖，
+ * 所以两条路径都要显式写 font-family。
+ */
+export function resolveCodeFontFamily(preEl: HTMLElement, codeEl: HTMLElement | null): string {
+	const codeFont = codeEl?.style.getPropertyValue('font-family') || '';
+	const preFont = preEl.style.getPropertyValue('font-family') || '';
+	if (codeFont && codeFont !== 'inherit') return codeFont;
+	if (preFont && preFont !== 'inherit') return preFont;
+	return DEFAULT_CODE_FONT_FAMILY;
+}
+
+/**
  * Obsidian 的 token class → GitHub Dark 配色。
  * 主题的 .hljs-* 规则匹配不到 Obsidian 的 token class，所以深色代码块上
  * 直接沿用浅色主题的 token 颜色会对比度很低，看起来像没有高亮。
@@ -128,16 +141,25 @@ export function enforceWechatCodeBlockStyles(html: string): string {
 
 	root.querySelectorAll('pre').forEach(pre => {
 		const preEl = pre as HTMLElement;
-		preEl.setCssProps(parseCssString(
-			'overflow-x: auto; -webkit-overflow-scrolling: touch; white-space: pre;',
-		));
+		const codeEl = preEl.querySelector(':scope > code') as HTMLElement | null;
+		const fontFamily = resolveCodeFontFamily(preEl, codeEl);
 
-		preEl.querySelectorAll(':scope > code').forEach(code => {
-			(code as HTMLElement).setCssProps(parseCssString(
-				'display: block; white-space: pre; min-width: max-content; '
-				+ 'overflow-x: auto; text-align: left; letter-spacing: 0; word-spacing: 0;',
-			));
+		preEl.setCssProps({
+			...parseCssString(
+				'overflow-x: auto; -webkit-overflow-scrolling: touch; white-space: pre;',
+			),
+			'font-family': fontFamily,
 		});
+
+		if (codeEl) {
+			codeEl.setCssProps({
+				...parseCssString(
+					'display: block; white-space: pre; min-width: max-content; '
+					+ 'overflow-x: auto; text-align: left; letter-spacing: 0; word-spacing: 0;',
+				),
+				'font-family': fontFamily,
+			});
+		}
 	});
 
 	return root.innerHTML.split(NBSP).join('&nbsp;');
@@ -235,11 +257,7 @@ export function prepareWechatApiCodeBlocks(html: string): string {
 			const value = fromCode && fromCode !== 'inherit' ? fromCode : fromPre;
 			if (value) typography[prop] = value;
 		});
-		const codeFont = codeStyle?.getPropertyValue('font-family') || '';
-		const preFont = preStyle.getPropertyValue('font-family') || '';
-		typography['font-family'] = codeFont && codeFont !== 'inherit'
-			? codeFont
-			: (preFont && preFont !== 'inherit' ? preFont : DEFAULT_CODE_FONT_FAMILY);
+		typography['font-family'] = resolveCodeFontFamily(preEl, codeEl);
 		inner.setCssProps(typography);
 
 		// 把 pre 的内容搬进内层，拆掉 code 壳。

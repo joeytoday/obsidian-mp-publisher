@@ -266,4 +266,20 @@ describe('enforceWechatCodeBlockStyles', () => {
 		expect(out).not.toContain('display: block');
 		expect(out).not.toContain('overflow-x');
 	});
+
+	it('writes a monospace font when the theme sets none', () => {
+		const html = '<pre style="white-space: pre-wrap"><code>const a = 1;</code></pre>';
+
+		const out = enforceWechatCodeBlockStyles(html);
+
+		expect(out).toMatch(/font-family:\s*(ui-monospace|monospace)/);
+	});
+
+	it('keeps an explicit theme font', () => {
+		const html = '<pre style="font-family: &quot;Courier New&quot;, monospace;"><code>const a = 1;</code></pre>';
+
+		const out = enforceWechatCodeBlockStyles(html);
+
+		expect(out).toContain('Courier New');
+	});
 });
