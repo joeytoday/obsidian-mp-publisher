@@ -9,8 +9,8 @@ export type CodeBlockMode = 'inline' | 'blocks' | 'api';
  * 代码块转换，按目标路径分模式：
  *
  * - inline（复制到公众号编辑器）：
- *   保持 <pre><code> 单一行内文本流。tab 和行首缩进 → NBSP，换行 → <br>；
- *   行内空格保留普通空格，由 code 上的 white-space: pre 保留。
+ *   保持 <pre><code> 单一行内文本流。所有空格/tab → NBSP，换行 → <br>；
+ *   微信编辑器会折叠普通空格，NBSP 才能保证单词间距不丢。
  *   超长行把 code 撑宽，再由 pre 的 overflow-x 横向滚动。
  *   对齐 WeMD / 微信官方规范 1.8 的 goodcase。
  *
@@ -30,8 +30,6 @@ export function convertCodeBlockLines(
 		convertCodeBlockLinesAsBlocks(container);
 		return;
 	}
-
-	const allSpaces = mode === 'api';
 
 	container.querySelectorAll('pre code').forEach(codeEl => {
 		const doc = codeEl.ownerDocument;
@@ -57,42 +55,12 @@ export function convertCodeBlockLines(
 			textNode.parentNode?.replaceChild(fragment, textNode);
 		}
 
-		// 3) 空格处理：
-		//    - api：所有空格都转 NBSP，因为微信文章渲染器会折叠普通空格；
-		//    - inline：只转行首缩进，行内空格留给 white-space: pre，避免复制代码时
-		//      拿到一长串 NBSP。
-		if (allSpaces) {
-			for (const textNode of collectTextNodes(codeEl)) {
-				const text = textNode.textContent || '';
-				if (!text.includes(' ')) continue;
-				textNode.textContent = text.replace(/ /g, NBSP);
-			}
-		} else {
-			const walker = doc.createTreeWalker(
-				codeEl,
-				NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT,
-			);
-			let atLineStart = true;
-			let node: Node | null;
-			while ((node = walker.nextNode())) {
-				if (node.nodeType === Node.ELEMENT_NODE) {
-					if (node.nodeName === 'BR') atLineStart = true;
-					continue;
-				}
-
-				const textNode = node as Text;
-				const text = textNode.textContent || '';
-				if (!text) continue;
-
-				if (atLineStart) {
-					const leading = text.match(/^ +/);
-					if (leading) {
-						textNode.textContent = NBSP.repeat(leading[0].length) + text.slice(leading[0].length);
-					}
-					// 整段只有缩进（空格/NBSP）时，下一段仍算行首
-					atLineStart = text.replace(/^ +/, '').split(NBSP).join('').length === 0;
-				}
-			}
+		// 3) 所有普通空格 → NBSP。
+		//    微信编辑器/文章渲染器会折叠普通空格，只有 &nbsp; 能保证单词间距。
+		for (const textNode of collectTextNodes(codeEl)) {
+			const text = textNode.textContent || '';
+			if (!text.includes(' ')) continue;
+			textNode.textContent = text.replace(/ /g, NBSP);
 		}
 
 		// 4) 去掉 MarkdownRenderer 末尾多出的 <br>（可能落在高亮 span 内）

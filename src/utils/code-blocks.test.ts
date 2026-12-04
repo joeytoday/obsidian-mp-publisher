@@ -27,14 +27,14 @@ describe('convertCodeBlockLines (inline)', () => {
 		expect(code.innerHTML).toBe('first<br>second');
 	});
 
-	it('converts only leading spaces to NBSP, keeping interior spaces', () => {
+	it('converts all spaces to NBSP for the copy path', () => {
 		const container = document.createElement('div');
 		container.innerHTML = '<pre><code>  a = 1\n</code></pre>';
 
 		convertCodeBlockLines(container);
 
 		const code = container.querySelector('pre code') as HTMLElement;
-		expect(code.textContent).toBe(`${N}${N}a = 1`);
+		expect(code.textContent).toBe(`${N}${N}a${N}=${N}1`);
 	});
 
 	it('converts tabs to two NBSP', () => {
@@ -44,7 +44,7 @@ describe('convertCodeBlockLines (inline)', () => {
 		convertCodeBlockLines(container);
 
 		const code = container.querySelector('pre code') as HTMLElement;
-		expect(code.textContent).toBe(`${N}${N}if (x) {${N}${N}${N}${N}return x;}`);
+		expect(code.textContent).toBe(`${N}${N}if${N}(x)${N}{${N}${N}${N}${N}return${N}x;}`);
 		expect(code.querySelectorAll('br')).toHaveLength(2);
 	});
 
@@ -101,14 +101,14 @@ describe('convertCodeBlockLines (inline)', () => {
 		expect(code.textContent).toBe('line1');
 	});
 
-	it('does not turn interior spaces after a highlight span into NBSP', () => {
+	it('converts spaces after a highlight span to NBSP', () => {
 		const container = document.createElement('div');
 		container.innerHTML = '<pre><code><span class="hljs-keyword">const</span> a = 1;\n</code></pre>';
 
 		convertCodeBlockLines(container);
 
-		expect(container.querySelector('pre code')?.innerHTML)
-			.toBe('<span class="hljs-keyword">const</span> a = 1;');
+		expect(container.querySelector('pre code')?.textContent)
+			.toBe(`const${N}a${N}=${N}1;`);
 	});
 
 	it('trims a trailing br even inside the last highlight span', () => {
