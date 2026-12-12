@@ -5,6 +5,30 @@ const NBSP = String.fromCharCode(0x00A0);
 export const DEFAULT_CODE_FONT_FAMILY =
 	'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace';
 
+// 这些样式必须内联进导出到微信的 HTML（不能依赖 class），集中定义。
+const CODE_OUTER_STYLE: Record<string, string> = {
+	'overflow-x': 'auto',
+	'-webkit-overflow-scrolling': 'touch',
+	'max-width': '100%',
+	'box-sizing': 'border-box',
+};
+
+const CODE_INNER_STYLE: Record<string, string> = {
+	display: 'block',
+	width: 'max-content',
+	'min-width': '100%',
+	'max-width': 'none',
+	'box-sizing': 'border-box',
+	'white-space': 'nowrap',
+	'word-break': 'normal',
+	'overflow-wrap': 'normal',
+	'text-align': 'left',
+	'letter-spacing': '0',
+	'word-spacing': '0',
+};
+
+const CODE_HEADER_STYLE: Record<string, string> = { width: 'auto' };
+
 /**
  * 解析代码块字体：code 优先，其次 pre，都没有时回退等宽字体。
  * 复制路径依赖 <pre> 的浏览器默认等宽字体，粘到微信后可能被覆盖，
@@ -99,11 +123,10 @@ export function applyWechatDarkSyntaxPalette(html: string): string {
 
 	const parser = new DOMParser();
 	const doc = parser.parseFromString(`<div>${html}</div>`, 'text/html');
-	const root = doc.body.firstElementChild as HTMLElement | null;
+	const root = doc.body.firstElementChild;
 	if (!root) return html;
 
-	root.querySelectorAll('pre').forEach(pre => {
-		const preEl = pre as HTMLElement;
+	root.querySelectorAll<HTMLElement>('pre').forEach(preEl => {
 		if (!isDarkBackground(getBackgroundColor(preEl))) return;
 
 		preEl.querySelectorAll<HTMLElement>('code span').forEach(span => {
@@ -136,12 +159,11 @@ export function enforceWechatCodeBlockStyles(html: string): string {
 
 	const parser = new DOMParser();
 	const doc = parser.parseFromString(`<div>${html}</div>`, 'text/html');
-	const root = doc.body.firstElementChild as HTMLElement | null;
+	const root = doc.body.firstElementChild;
 	if (!root) return html;
 
-	root.querySelectorAll('pre').forEach(pre => {
-		const preEl = pre as HTMLElement;
-		const codeEl = preEl.querySelector(':scope > code') as HTMLElement | null;
+	root.querySelectorAll<HTMLElement>('pre').forEach(preEl => {
+		const codeEl = preEl.querySelector<HTMLElement>(':scope > code');
 		const fontFamily = resolveCodeFontFamily(preEl, codeEl);
 
 		preEl.setCssProps({
@@ -164,8 +186,7 @@ export function enforceWechatCodeBlockStyles(html: string): string {
 
 	// 行内 <code> 也显式写等宽字体，和 API 路径转成的 <span> 保持一致。
 	// 主题显式设置的 font-family 优先。
-	root.querySelectorAll('code').forEach(code => {
-		const codeEl = code as HTMLElement;
+	root.querySelectorAll<HTMLElement>('code').forEach(codeEl => {
 		if (codeEl.closest('pre')) return;
 		const font = codeEl.style.getPropertyValue('font-family');
 		if (!font || font === 'inherit') {
@@ -208,42 +229,27 @@ export function prepareWechatApiCodeBlocks(html: string): string {
 
 	const parser = new DOMParser();
 	const doc = parser.parseFromString(`<div>${html}</div>`, 'text/html');
-	const root = doc.body.firstElementChild as HTMLElement | null;
+	const root = doc.body.firstElementChild;
 	if (!root) return html;
 
-	root.querySelectorAll('pre').forEach(pre => {
-		const preEl = pre as HTMLElement;
-		const codeEl = preEl.querySelector(':scope > code') as HTMLElement | null;
+	root.querySelectorAll<HTMLElement>('pre').forEach(preEl => {
+		const codeEl = preEl.querySelector<HTMLElement>(':scope > code');
+		// 普通 <pre>（没有直接 <code> 子元素）不是代码块，保留原样，
+		// 否则它的换行和缩进会被 nowrap 段结构吞掉。
+		if (!codeEl) return;
 		const preStyle = preEl.style;
-		const codeStyle = codeEl?.style;
+		const codeStyle = codeEl.style;
 
 		const outer = doc.createElement('section');
 		const inner = doc.createElement('section');
 
-		// 外层只负责滚动；背景和横向内边距放到内层，避免滚动区域右侧留白被裁掉。
-		outer.setCssProps({
-			'overflow-x': 'auto',
-			'-webkit-overflow-scrolling': 'touch',
-			'max-width': '100%',
-			'box-sizing': 'border-box',
-			'font-size': '0',
-			'line-height': '0',
-		});
+		// 外层只负责滚动；不设置 font-size/line-height:0，否则内层依赖继承时
+		// 代码字号会变成 0。内层用 block（不是 inline-block），也不需要靠清零
+		// 来消除基线间隙。
+		outer.setCssProps(CODE_OUTER_STYLE);
 
 		// 内层是真正的代码盒：按最长行撑开，nowrap 防止被文章页改回折行。
-		inner.setCssProps({
-			display: 'inline-block',
-			width: 'max-content',
-			'min-width': '100%',
-			'max-width': 'none',
-			'box-sizing': 'border-box',
-			'white-space': 'nowrap',
-			'word-break': 'normal',
-			'overflow-wrap': 'normal',
-			'text-align': 'left',
-			'letter-spacing': '0',
-			'word-spacing': '0',
-		});
+		inner.setCssProps(CODE_INNER_STYLE);
 
 		const padding = splitPadding(preStyle.getPropertyValue('padding'));
 		inner.setCssProps({
@@ -282,9 +288,9 @@ export function prepareWechatApiCodeBlocks(html: string): string {
 
 		// macOS 圆点那行是 inline-block + width:100%；在 nowrap 盒里会把第一行代码
 		// 一起吞进同一行，所以去掉宽度并强制换行。
-		const first = inner.firstElementChild as HTMLElement | null;
-		if (first && first.tagName === 'SPAN' && first.style.display === 'inline-block') {
-			first.setCssProps({ width: 'auto' });
+		const first = inner.firstElementChild;
+		if (first instanceof HTMLElement && first.tagName === 'SPAN' && first.style.display === 'inline-block') {
+			first.setCssProps(CODE_HEADER_STYLE);
 			if (first.nextSibling?.nodeName !== 'BR') {
 				first.after(doc.createElement('br'));
 			}
@@ -295,11 +301,12 @@ export function prepareWechatApiCodeBlocks(html: string): string {
 		// 微信文章页会丢掉 section 的 margin，导致相邻代码块贴在一起。
 		// 用 wrapper 的 padding 代替 margin：padding 不会折叠，也更不容易被清洗。
 		// 取原 margin 上下值的一半，两个相邻代码块之间正好拼回原来的间距。
+		// 不要把 line-height 设为 0，内层需要继承主题的行高。
 		const wrapper = doc.createElement('section');
 		const marginBox = splitPadding(preStyle.getPropertyValue('margin'), '0');
 		const top = halfLength(marginBox.top);
 		const bottom = halfLength(marginBox.bottom);
-		const wrapperProps: Record<string, string> = { 'line-height': '0' };
+		const wrapperProps: Record<string, string> = {};
 		if (top !== 'auto' && bottom !== 'auto') {
 			wrapperProps.padding = `${top} 0 ${bottom}`;
 		}
@@ -309,6 +316,9 @@ export function prepareWechatApiCodeBlocks(html: string): string {
 		wrapper.appendChild(outer);
 		preEl.replaceWith(wrapper);
 	});
+
+	// 装饰标记只用于剪贴板 text/plain 过滤，不进入最终 API HTML。
+	root.querySelectorAll('[data-mp-decoration]').forEach(node => node.removeAttribute('data-mp-decoration'));
 
 	return root.innerHTML.split(NBSP).join('&nbsp;');
 }

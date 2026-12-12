@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { convertCodeBlockLines } from './code-blocks';
 import { inlineCodeSpanStyle } from './inline-code';
+import { getPlainTextWithoutDecorations } from './plain-text';
 import { applyWechatDarkSyntaxPalette, enforceWechatCodeBlockStyles, prepareWechatApiCodeBlocks } from './wechat-code-style';
 
 const N = String.fromCharCode(0x00A0);
@@ -221,6 +222,69 @@ describe('prepareWechatApiCodeBlocks', () => {
 
 		expect((beforeCode.match(/<br>/g) || []).length).toBe(1);
 	});
+
+	it('inherits the theme font-size and line-height instead of zeroing them', () => {
+		const html = '<section class="mp-content-section" style="font-size: 16px; line-height: 24px;"><pre style="background: #0d1117; padding: 16px;"><code>line1</code></pre></section>';
+
+		const out = prepareWechatApiCodeBlocks(html);
+		const container = document.createElement('div');
+		container.innerHTML = out;
+		document.body.appendChild(container);
+		const inner = container.querySelector('section[style*="nowrap"]') as HTMLElement | null;
+		const computed = inner ? window.getComputedStyle(inner) : null;
+
+		expect(out).not.toMatch(/font-size:\s*0(?:px)?\s*[;"]/);
+		expect(out).not.toMatch(/line-height:\s*0(?:px)?\s*[;"]/);
+		expect(computed?.fontSize).toBe('16px');
+		expect(computed?.lineHeight).toBe('24px');
+		container.remove();
+	});
+
+	it('leaves a plain pre without a code child unchanged', () => {
+		const html = '<pre style="background: #f8f8f8;">first\n  second</pre>';
+
+		const out = prepareWechatApiCodeBlocks(html);
+
+		expect(out).toContain('<pre');
+		expect(out).toContain('first\n  second');
+		expect(out).not.toContain('overflow-x');
+	});
+
+	it('only transforms pre elements with a direct code child', () => {
+		const html = '<pre>first\n  second</pre><pre style="background: #0d1117;"><code>code</code></pre>';
+
+		const out = prepareWechatApiCodeBlocks(html);
+
+		expect(out).toContain('<pre>first\n  second</pre>');
+		expect(out).toContain('overflow-x: auto');
+		expect(out).toContain('white-space: nowrap');
+	});
+
+	it('strips decoration markers from the API HTML', () => {
+		const html = '<pre style="background: #0d1117; padding: 16px;"><span data-mp-decoration="code-header" style="display: inline-block; width: 100%;">dots</span><br data-mp-decoration="code-header-break"><code>line</code></pre>';
+
+		const out = prepareWechatApiCodeBlocks(html);
+
+		expect(out).not.toContain('data-mp-decoration');
+	});
+
+	it('keeps a relative code font-size', () => {
+		const html = '<section class="mp-content-section" style="font-size: 16px; line-height: 24px;"><pre style="background: #0d1117; padding: 16px; font-size: 14px;"><code style="font-size: 0.9em; line-height: 1.5;">line1</code></pre></section>';
+
+		const out = prepareWechatApiCodeBlocks(html);
+		const container = document.createElement('div');
+		container.innerHTML = out;
+		document.body.appendChild(container);
+		const inner = container.querySelector('section[style*="nowrap"]') as HTMLElement | null;
+		const computed = inner ? window.getComputedStyle(inner) : null;
+
+		expect(out).toContain('font-size: 0.9em');
+		expect(out).not.toMatch(/font-size:\s*0(?:px)?\s*[;"]/);
+		// jsdom 不解析 em，只断言不是 0；Chrome 下应为 12.6px。
+		expect(computed?.fontSize).not.toBe('0px');
+		expect(computed?.fontSize).not.toBe('0');
+		container.remove();
+	});
 });
 
 describe('inlineCodeSpanStyle', () => {
@@ -235,6 +299,23 @@ describe('inlineCodeSpanStyle', () => {
 		const style = inlineCodeSpanStyle('font-family: "Courier New", monospace;');
 
 		expect(style['font-family']).toBe('"Courier New", monospace');
+	});
+});
+
+describe('getPlainTextWithoutDecorations', () => {
+	it('skips the mac header and its break in plain text', () => {
+		const container = document.createElement('div');
+		container.innerHTML = '<pre><span data-mp-decoration="code-header">⬤⬤⬤</span><br data-mp-decoration="code-header-break"><code>printf(1)</code></pre>';
+
+		expect(getPlainTextWithoutDecorations(container)).toBe('printf(1)');
+		expect(container.textContent).toContain('⬤⬤⬤');
+	});
+
+	it('keeps normal text unchanged', () => {
+		const container = document.createElement('div');
+		container.innerHTML = '<p>hello</p>';
+
+		expect(getPlainTextWithoutDecorations(container)).toBe('hello');
 	});
 });
 

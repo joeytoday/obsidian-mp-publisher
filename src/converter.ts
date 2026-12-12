@@ -61,6 +61,7 @@ export class MPConverter {
                 // 注意：微信会丢掉 <pre> 里空的 inline-block 色块 span，所以圆点改用 ● 文字 + color，
                 // 不依赖 background-color / 空元素，也不依赖图床。
                 const header = activeDocument.createElement('span');
+                header.setAttribute('data-mp-decoration', 'code-header');
                 header.setCssProps(parseCssString('display: inline-block; width: 100%; margin-bottom: 0.8em; line-height: 12px; vertical-align: top;'));
 
                 const dotColors = ['#ff5f56', '#ffbd2e', '#27c93f'];
@@ -74,7 +75,9 @@ export class MPConverter {
                 pre.insertBefore(header, pre.firstChild);
                 // 有些主题不会在 inline-block 圆点行后强制换行，代码第一个字符
                 // 会被吸到圆点这一行；显式补一个 <br>。
-                header.after(activeDocument.createElement('br'));
+                const headerBreak = activeDocument.createElement('br');
+                headerBreak.setAttribute('data-mp-decoration', 'code-header-break');
+                header.after(headerBreak);
 
                 // 移除原有的复制按钮
                 const copyButton = pre.querySelector('.copy-code-button');
