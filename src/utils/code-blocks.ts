@@ -31,7 +31,7 @@ export function convertCodeBlockLines(
 		return;
 	}
 
-	container.querySelectorAll('pre code').forEach(codeEl => {
+	container.querySelectorAll('pre > code').forEach(codeEl => {
 		const doc = codeEl.ownerDocument;
 
 		// 1) tab → 两个 NBSP（微信会折叠 tab）
@@ -70,6 +70,36 @@ export function convertCodeBlockLines(
 		//    微信会折叠只有 <br> 的空行，补一个 NBSP 让这一行有内容、不被吞掉。
 		preserveTrailingBlankLine(codeEl as HTMLElement);
 	});
+
+	// 普通 <pre>（没有直接 <code> 子元素）不是代码块，微信也会折叠它的
+	// 文本换行和空格。保留 <pre> 本身，只把换行/空格物化成 <br>/NBSP。
+	container.querySelectorAll<HTMLElement>('pre').forEach(pre => {
+		if (pre.querySelector(':scope > code')) return;
+		materializePlainPreWhitespace(pre);
+	});
+}
+
+function materializePlainPreWhitespace(pre: HTMLElement): void {
+	const doc = pre.ownerDocument;
+
+	for (const textNode of collectTextNodes(pre)) {
+		let text = textNode.textContent || '';
+		if (!text) continue;
+
+		text = text.replace(/\t/g, NBSP + NBSP).replace(/ /g, NBSP);
+		if (!/[\r\n]/.test(text)) {
+			textNode.textContent = text;
+			continue;
+		}
+
+		const lines = text.split(/\r\n?|\n/);
+		const fragment = doc.createDocumentFragment();
+		lines.forEach((line, index) => {
+			if (index > 0) fragment.appendChild(doc.createElement('br'));
+			if (line) fragment.appendChild(doc.createTextNode(line));
+		});
+		textNode.parentNode?.replaceChild(fragment, textNode);
+	}
 }
 
 function lastMeaningfulNode(node: Node): Node | null {

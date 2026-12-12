@@ -103,6 +103,17 @@ describe('convertCodeBlockLines (inline)', () => {
 		expect(code.textContent).toBe('line1');
 	});
 
+	it('materializes whitespace in a plain pre', () => {
+		const container = document.createElement('div');
+		container.innerHTML = '<pre>first\n  second</pre>';
+
+		convertCodeBlockLines(container);
+
+		const pre = container.querySelector('pre') as HTMLElement;
+		expect(pre.querySelectorAll('br')).toHaveLength(1);
+		expect(pre.textContent).toBe(`first${N}${N}second`);
+	});
+
 	it('converts spaces after a highlight span to NBSP', () => {
 		const container = document.createElement('div');
 		container.innerHTML = '<pre><code><span class="hljs-keyword">const</span> a = 1;\n</code></pre>';
@@ -160,6 +171,28 @@ describe('convertCodeBlockLines (api, publish path)', () => {
 		const code = container.querySelector('pre code') as HTMLElement;
 		expect(code.querySelectorAll('br')).toHaveLength(1);
 		expect(code.textContent).toBe(`line1${N}`);
+	});
+
+	it('materializes whitespace in a plain pre for the API path', () => {
+		const container = document.createElement('div');
+		container.innerHTML = '<pre>first\n  second</pre>';
+
+		convertCodeBlockLines(container, 'api');
+
+		const pre = container.querySelector('pre') as HTMLElement;
+		expect(pre.querySelectorAll('br')).toHaveLength(1);
+		expect(pre.textContent).toBe(`first${N}${N}second`);
+	});
+
+	it('keeps a plain pre multi-line through the API transform', () => {
+		const container = document.createElement('div');
+		container.innerHTML = '<pre>first\n  second</pre>';
+
+		convertCodeBlockLines(container, 'api');
+		const out = prepareWechatApiCodeBlocks(container.innerHTML);
+
+		expect(out).toContain('<pre');
+		expect(out).toContain('first<br>&nbsp;&nbsp;second');
 	});
 });
 
