@@ -6,5 +6,10 @@
 export function getPlainTextWithoutDecorations(element: HTMLElement): string {
 	const clone = element.cloneNode(true) as HTMLElement;
 	clone.querySelectorAll('[data-mp-decoration]').forEach(node => node.remove());
+	// 微信富文本用 br 和 NBSP 保留排版，textContent 本身会跳过 br。
+	clone.querySelectorAll('pre').forEach(pre => {
+		pre.querySelectorAll('br').forEach(br => br.replaceWith('\n'));
+		pre.textContent = (pre.textContent || '').replace(/\u00a0/g, ' ');
+	});
 	return clone.textContent || '';
 }

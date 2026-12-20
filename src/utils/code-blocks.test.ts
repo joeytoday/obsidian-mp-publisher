@@ -299,6 +299,20 @@ describe('prepareWechatApiCodeBlocks', () => {
 		const out = prepareWechatApiCodeBlocks(html);
 
 		expect(out).not.toContain('data-mp-decoration');
+		expect(out).not.toContain('width: 100%;">dots');
+	});
+
+	it.each(['', 'inherit'])('applies a relative pre font size once when code font size is "%s"', size => {
+		const html = `<pre style="font-size: 0.9em; line-height: 150%"><code style="font-size: ${size}">line</code></pre>`;
+		const container = document.createElement('div');
+		container.innerHTML = prepareWechatApiCodeBlocks(html);
+
+		const wrapper = container.querySelector('section');
+		const inner = container.querySelector('section > section > section');
+		expect(wrapper?.style.fontSize).toBe('0.9em');
+		expect(wrapper?.style.lineHeight).toBe('150%');
+		expect(inner?.style.fontSize).toBe('');
+		expect(inner?.style.lineHeight).toBe('');
 	});
 
 	it('keeps a relative code font-size', () => {
@@ -321,6 +335,16 @@ describe('prepareWechatApiCodeBlocks', () => {
 });
 
 describe('inlineCodeSpanStyle', () => {
+	it('uses the same monospace fallback as copy when the theme specifies inherit', () => {
+		const container = document.createElement('div');
+		container.innerHTML = enforceWechatCodeBlockStyles('<p><code style="font-family: inherit">x</code></p>');
+		const copyFont = container.querySelector('code')?.style.fontFamily;
+		const span = document.createElement('span');
+		span.setCssProps(inlineCodeSpanStyle('font-family: inherit'));
+		expect(span.style.fontFamily).toBe(copyFont);
+		expect(copyFont).toContain('monospace');
+	});
+
 	it('adds a monospace font when the inline code style has none', () => {
 		const style = inlineCodeSpanStyle('color: red; padding: 2px 4px;');
 
@@ -336,6 +360,29 @@ describe('inlineCodeSpanStyle', () => {
 });
 
 describe('getPlainTextWithoutDecorations', () => {
+	it('restores line breaks and spaces in plain pre without changing rich HTML or prose', () => {
+		const container = document.createElement('div');
+		container.innerHTML = '<p>A&nbsp;B</p><pre>first\n  second\n\nlast</pre>';
+		convertCodeBlockLines(container);
+		const before = container.innerHTML;
+		expect(getPlainTextWithoutDecorations(container)).toBe(`A${N}Bfirst\n  second\n\nlast`);
+		expect(container.innerHTML).toBe(before);
+	});
+
+	it('restores highlighted lines and removes the trailing blank-line placeholder', () => {
+		const container = document.createElement('div');
+		container.innerHTML = '<pre><code><span>first\n  second</span>\n\n</code></pre>';
+		convertCodeBlockLines(container);
+		expect(getPlainTextWithoutDecorations(container)).toBe('first\n  second\n');
+	});
+
+	it('keeps a space typed on the last code line', () => {
+		const container = document.createElement('div');
+		container.innerHTML = '<pre><code>first\n \n</code></pre>';
+		convertCodeBlockLines(container);
+		expect(getPlainTextWithoutDecorations(container)).toBe('first\n ');
+	});
+
 	it('skips the mac header and its break in plain text', () => {
 		const container = document.createElement('div');
 		container.innerHTML = '<pre><span data-mp-decoration="code-header">⬤⬤⬤</span><br data-mp-decoration="code-header-break"><code>printf(1)</code></pre>';

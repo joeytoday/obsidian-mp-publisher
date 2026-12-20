@@ -1,5 +1,5 @@
 import { parseCssString } from './css-props';
-import { DEFAULT_CODE_FONT_FAMILY } from './wechat-code-style';
+import { resolveCodeFontFamily } from './wechat-code-style';
 
 /**
  * 行内 <code> 转 <span> 时的内联样式。
@@ -10,8 +10,6 @@ import { DEFAULT_CODE_FONT_FAMILY } from './wechat-code-style';
  */
 export function inlineCodeSpanStyle(style: string): Record<string, string> {
 	const props = parseCssString(style);
-	if (!props['font-family']) {
-		props['font-family'] = DEFAULT_CODE_FONT_FAMILY;
-	}
+	props['font-family'] = resolveCodeFontFamily(props['font-family']);
 	return props;
 }

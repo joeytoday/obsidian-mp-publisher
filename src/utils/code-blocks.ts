@@ -111,22 +111,18 @@ function lastMeaningfulNode(node: Node): Node | null {
 }
 
 function preserveTrailingBlankLine(codeEl: HTMLElement): void {
-	const doc = codeEl.ownerDocument;
-	const last = lastMeaningfulNode(codeEl);
-	if (!last) return;
-
-	if (last.nodeName === 'BR') {
-		last.parentNode?.insertBefore(doc.createTextNode(NBSP), last.nextSibling);
-		return;
+	// 尾换行可能落在最后一个高亮 span 里。
+	let last = lastMeaningfulNode(codeEl);
+	if (last?.nodeType === Node.ELEMENT_NODE && last.nodeName !== 'BR') {
+		last = lastMeaningfulNode(last);
 	}
+	if (last?.nodeName !== 'BR') return;
 
-	// 尾换行可能落在最后一个高亮 span 里
-	if (last.nodeType === Node.ELEMENT_NODE) {
-		const inner = lastMeaningfulNode(last);
-		if (inner?.nodeName === 'BR') {
-			inner.parentNode?.insertBefore(doc.createTextNode(NBSP), inner.nextSibling);
-		}
-	}
+	// 仅标记插件补入的占位符，让纯文本复制保留用户实际输入的空格。
+	const placeholder = codeEl.ownerDocument.createElement('span');
+	placeholder.setAttribute('data-mp-decoration', 'code-blank-placeholder');
+	placeholder.textContent = NBSP;
+	last.parentNode?.insertBefore(placeholder, last.nextSibling);
 }
 
 function trimTrailingBr(codeEl: HTMLElement): void {

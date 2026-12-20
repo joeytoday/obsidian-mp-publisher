@@ -5,38 +5,19 @@ const NBSP = String.fromCharCode(0x00A0);
 export const DEFAULT_CODE_FONT_FAMILY =
 	'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace';
 
-// 这些样式必须内联进导出到微信的 HTML（不能依赖 class），集中定义。
-const CODE_OUTER_STYLE: Record<string, string> = {
-	'overflow-x': 'auto',
-	'-webkit-overflow-scrolling': 'touch',
-	'max-width': '100%',
-	'box-sizing': 'border-box',
-};
-
-const CODE_INNER_STYLE: Record<string, string> = {
-	display: 'block',
-	width: 'max-content',
-	'min-width': '100%',
-	'max-width': 'none',
-	'box-sizing': 'border-box',
-	'white-space': 'nowrap',
-	'word-break': 'normal',
-	'overflow-wrap': 'normal',
-	'text-align': 'left',
-	'letter-spacing': '0',
-	'word-spacing': '0',
-};
-
-const CODE_HEADER_STYLE: Record<string, string> = { width: 'auto' };
+// 微信草稿只接收内联样式。固定布局只存在于导出模板中，主题和正文由 DOM 节点填入。
+const API_CODE_LAYOUT =
+	'<section style="overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; box-sizing: border-box;">'
+	+ '<section style="display: block; width: max-content; min-width: 100%; max-width: none; box-sizing: border-box; '
+	+ 'white-space: nowrap; word-break: normal; overflow-wrap: normal; text-align: left; letter-spacing: 0; word-spacing: 0;"></section>'
+	+ '</section>';
 
 /**
  * 解析代码块字体：code 优先，其次 pre，都没有时回退等宽字体。
  * 复制路径依赖 <pre> 的浏览器默认等宽字体，粘到微信后可能被覆盖，
  * 所以两条路径都要显式写 font-family。
  */
-export function resolveCodeFontFamily(preEl: HTMLElement, codeEl: HTMLElement | null): string {
-	const codeFont = codeEl?.style.getPropertyValue('font-family') || '';
-	const preFont = preEl.style.getPropertyValue('font-family') || '';
+export function resolveCodeFontFamily(codeFont = '', preFont = ''): string {
 	if (codeFont && codeFont !== 'inherit') return codeFont;
 	if (preFont && preFont !== 'inherit') return preFont;
 	return DEFAULT_CODE_FONT_FAMILY;
@@ -164,7 +145,7 @@ export function enforceWechatCodeBlockStyles(html: string): string {
 
 	root.querySelectorAll<HTMLElement>('pre').forEach(preEl => {
 		const codeEl = preEl.querySelector<HTMLElement>(':scope > code');
-		const fontFamily = resolveCodeFontFamily(preEl, codeEl);
+		const fontFamily = resolveCodeFontFamily(codeEl?.style.fontFamily, preEl.style.fontFamily);
 
 		preEl.setCssProps({
 			...parseCssString(
@@ -188,10 +169,8 @@ export function enforceWechatCodeBlockStyles(html: string): string {
 	// 主题显式设置的 font-family 优先。
 	root.querySelectorAll<HTMLElement>('code').forEach(codeEl => {
 		if (codeEl.closest('pre')) return;
-		const font = codeEl.style.getPropertyValue('font-family');
-		if (!font || font === 'inherit') {
-			codeEl.setCssProps({ 'font-family': DEFAULT_CODE_FONT_FAMILY });
-		}
+		const font = resolveCodeFontFamily(codeEl.style.fontFamily);
+		if (font !== codeEl.style.fontFamily) codeEl.setCssProps({ 'font-family': font });
 	});
 
 	return root.innerHTML.split(NBSP).join('&nbsp;');
@@ -231,6 +210,7 @@ export function prepareWechatApiCodeBlocks(html: string): string {
 	const doc = parser.parseFromString(`<div>${html}</div>`, 'text/html');
 	const root = doc.body.firstElementChild;
 	if (!root) return html;
+	const layout = parser.parseFromString(API_CODE_LAYOUT, 'text/html').querySelector('section')!;
 
 	root.querySelectorAll<HTMLElement>('pre').forEach(preEl => {
 		const codeEl = preEl.querySelector<HTMLElement>(':scope > code');
@@ -240,16 +220,8 @@ export function prepareWechatApiCodeBlocks(html: string): string {
 		const preStyle = preEl.style;
 		const codeStyle = codeEl.style;
 
-		const outer = doc.createElement('section');
-		const inner = doc.createElement('section');
-
-		// 外层只负责滚动；不设置 font-size/line-height:0，否则内层依赖继承时
-		// 代码字号会变成 0。内层用 block（不是 inline-block），也不需要靠清零
-		// 来消除基线间隙。
-		outer.setCssProps(CODE_OUTER_STYLE);
-
-		// 内层是真正的代码盒：按最长行撑开，nowrap 防止被文章页改回折行。
-		inner.setCssProps(CODE_INNER_STYLE);
+		const outer = doc.importNode(layout, true);
+		const inner = outer.querySelector('section')!;
 
 		const padding = splitPadding(preStyle.getPropertyValue('padding'));
 		inner.setCssProps({
@@ -265,16 +237,16 @@ export function prepareWechatApiCodeBlocks(html: string): string {
 		});
 		outer.setCssProps(chromeProps);
 
-		// 字体/颜色：code 优先，inherit 时回退到 pre；都没有时用等宽字体兜底，
-		// 因为移除 <pre> 后浏览器不再自动套 monospace。
+		// 分别保留 pre 和 code 的继承层级，避免相对字号、行高在内层重复计算。
+		const wrapperProps: Record<string, string> = {};
 		const typography: Record<string, string> = {};
 		['font-size', 'line-height', 'color', 'tab-size'].forEach(prop => {
-			const fromCode = codeStyle?.getPropertyValue(prop) || '';
-			const fromPre = preStyle.getPropertyValue(prop);
-			const value = fromCode && fromCode !== 'inherit' ? fromCode : fromPre;
-			if (value) typography[prop] = value;
+			const preValue = preStyle.getPropertyValue(prop);
+			const codeValue = codeStyle.getPropertyValue(prop);
+			if (preValue) wrapperProps[prop] = preValue;
+			if (codeValue && codeValue !== 'inherit') typography[prop] = codeValue;
 		});
-		typography['font-family'] = resolveCodeFontFamily(preEl, codeEl);
+		typography['font-family'] = resolveCodeFontFamily(codeStyle.fontFamily, preStyle.fontFamily);
 		inner.setCssProps(typography);
 
 		// 把 pre 的内容搬进内层，拆掉 code 壳。
@@ -288,15 +260,13 @@ export function prepareWechatApiCodeBlocks(html: string): string {
 
 		// macOS 圆点那行是 inline-block + width:100%；在 nowrap 盒里会把第一行代码
 		// 一起吞进同一行，所以去掉宽度并强制换行。
-		const first = inner.firstElementChild;
-		if (first instanceof HTMLElement && first.tagName === 'SPAN' && first.style.display === 'inline-block') {
-			first.setCssProps(CODE_HEADER_STYLE);
-			if (first.nextSibling?.nodeName !== 'BR') {
-				first.after(doc.createElement('br'));
+		const header = inner.querySelector<HTMLElement>(':scope > span[data-mp-decoration="code-header"]');
+		if (header) {
+			header.style.removeProperty('width');
+			if (header.nextSibling?.nodeName !== 'BR') {
+				header.after(doc.createElement('br'));
 			}
 		}
-
-		outer.appendChild(inner);
 
 		// 微信文章页会丢掉 section 的 margin，导致相邻代码块贴在一起。
 		// 用 wrapper 的 padding 代替 margin：padding 不会折叠，也更不容易被清洗。
@@ -306,12 +276,9 @@ export function prepareWechatApiCodeBlocks(html: string): string {
 		const marginBox = splitPadding(preStyle.getPropertyValue('margin'), '0');
 		const top = halfLength(marginBox.top);
 		const bottom = halfLength(marginBox.bottom);
-		const wrapperProps: Record<string, string> = {};
 		if (top !== 'auto' && bottom !== 'auto') {
 			wrapperProps.padding = `${top} 0 ${bottom}`;
 		}
-		const fontSize = preStyle.getPropertyValue('font-size');
-		if (fontSize) wrapperProps['font-size'] = fontSize;
 		wrapper.setCssProps(wrapperProps);
 		wrapper.appendChild(outer);
 		preEl.replaceWith(wrapper);
