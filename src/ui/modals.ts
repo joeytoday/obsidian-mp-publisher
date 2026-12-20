@@ -1,6 +1,7 @@
 import { App, MarkdownView, Modal, Notice, Setting } from 'obsidian';
 import MPPlugin from '../main';
 import { markdownToHtml } from '../converter';
+import { getDigestError, WECHAT_DIGEST_LIMIT } from '../publisher/digest';
 import { getProgressIndicator } from './ProgressIndicator';
 
 interface SelectedMaterial {
@@ -416,8 +417,7 @@ export class PublishModal extends Modal {
 		this.descriptionInput = activeDocument.createElement('input');
 		this.descriptionInput.type = 'text';
 		this.descriptionInput.className = 'full-width-input';
-		this.descriptionInput.placeholder = '可选，120字以内';
-		this.descriptionInput.maxLength = 120;
+		this.descriptionInput.placeholder = `可选，${WECHAT_DIGEST_LIMIT} 字以内`;
 
 		descSetting.controlEl.appendChild(this.descriptionInput);
 
@@ -592,6 +592,14 @@ export class PublishModal extends Modal {
 					return;
 				}
 
+				const digest = this.descriptionInput.value;
+				const digestError = getDigestError(digest);
+				if (digestError) {
+					new Notice(digestError);
+					this.descriptionInput.focus();
+					return;
+				}
+
 				if (!this.markdownView.file) {
 					new Notice('无法获取当前文件');
 					return;
@@ -646,7 +654,7 @@ export class PublishModal extends Modal {
 							this.selectedCoverMediaId,
 							this.markdownView.file,
 							selectedAccountId,
-							this.descriptionInput.value,
+							digest,
 							this.authorInput.value
 						);
 

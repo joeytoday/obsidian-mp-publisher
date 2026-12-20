@@ -5,6 +5,7 @@ import { Logger } from '../utils/logger';
 import { getProgressIndicator } from '../ui/ProgressIndicator';
 import { processListItems } from '../utils/dom-utils';
 import { inlineCodeSpanStyle } from '../utils/inline-code';
+import { getDigestError } from './digest';
 
 // 微信素材类型接口
 interface WechatMaterial {
@@ -638,6 +639,12 @@ export class WechatPublisher {
         digest: string = '',
         author: string = ''
     ): Promise<boolean> {
+        const digestError = getDigestError(digest);
+        if (digestError) {
+            new Notice(digestError);
+            return false;
+        }
+
         const progress = getProgressIndicator(this.app);
         try {
             // 使用 sanitizeHTMLToDom 统计图片数量，避免 DOMParser 破坏已内联的样式结构
@@ -770,6 +777,7 @@ export class WechatPublisher {
                 // 检查业务错误码
                 const draftData = response.json as WechatDraftResponse;
                 if (draftData.errcode && draftData.errcode !== 0) {
+                    progress.hide();
                     this.handleWechatError(draftData);
                     return false;
                 }
@@ -880,6 +888,9 @@ export class WechatPublisher {
                 break;
             case 40003:
                 message = "OpenID 无效，请确保用户已关注公众号。";
+                break;
+            case 45004:
+                message = '微信提示摘要过长（45004），请缩短或清空「描述」后重试。';
                 break;
             case 45009:
                 message = "接口调用超过限额，请明天再试。";
