@@ -4,7 +4,7 @@ import { getOrCreateMetadata, isImageUploaded, addImageMetadata, updateMetadata,
 import { Logger } from '../utils/logger';
 import { getProgressIndicator } from '../ui/ProgressIndicator';
 import { processListItems } from '../utils/dom-utils';
-import { parseCssString } from '../utils/css-props';
+import { inlineCodeSpanStyle } from '../utils/inline-code';
 
 // 微信素材类型接口
 interface WechatMaterial {
@@ -439,9 +439,7 @@ export class WechatPublisher {
 
             const span = activeDocument.createElement('span');
             const existingStyle = codeEl.getAttribute('style') || '';
-            if (existingStyle) {
-                span.setCssProps(parseCssString(existingStyle));
-            }
+            span.setCssProps(inlineCodeSpanStyle(existingStyle));
             while (codeEl.firstChild) {
                 span.appendChild(codeEl.firstChild);
             }

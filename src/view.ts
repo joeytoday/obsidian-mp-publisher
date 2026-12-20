@@ -220,6 +220,7 @@ export class MPView extends ItemView {
                         this.plugin.mpSettings.convertMathToSVG,
                         this.settingsManager.getSettings().showImageCaption,
                         this.settingsManager.getSettings().convertLinksToFootnotes,
+                        'inline',
                     );
 
                     // 创建临时容器并复制

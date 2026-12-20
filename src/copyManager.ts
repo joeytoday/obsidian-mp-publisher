@@ -2,6 +2,7 @@ import { Notice, sanitizeHTMLToDom } from 'obsidian';
 import { processListItems } from './utils/dom-utils';
 import { parseCssString, IMAGE_CAPTION_STYLE, inlineCSSWithJuice } from './utils/css-props';
 import { fetchImageAsArrayBuffer, arrayBufferToDataUrl } from './utils/image-utils';
+import { getPlainTextWithoutDecorations } from './utils/plain-text';
 
 export class CopyManager {
     /**
@@ -184,11 +185,11 @@ export class CopyManager {
     public static async copyToClipboard(element: HTMLElement): Promise<void> {
         try {
             const finalHtml = await this.getInlinedHtml(element, true);
+            const plainText = getPlainTextWithoutDecorations(element);
 
-            const clone = element.cloneNode(true) as HTMLElement;
             const clipData = new ClipboardItem({
                 'text/html': new Blob([finalHtml], { type: 'text/html' }),
-                'text/plain': new Blob([clone.textContent || ''], { type: 'text/plain' })
+                'text/plain': new Blob([plainText], { type: 'text/plain' })
             });
 
             await navigator.clipboard.write([clipData]);
